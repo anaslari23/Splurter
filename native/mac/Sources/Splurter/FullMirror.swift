@@ -47,6 +47,7 @@ final class FullMirror: ObservableObject {
     }
 
     func restart() { stop(); DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { self.start() } }
+    func shutdownNow() { gen += 1; work.sync { teardown() } }
     func stop() { gen += 1; work.async { self.teardown() }; set(.idle) }
 
     private func pipeline(_ g: Int) {
@@ -74,7 +75,7 @@ final class FullMirror: ObservableObject {
         // A sleeping phone sends no frames: wake it (harmless if awake). If it's PIN-locked the user still has to unlock it once.
         if Self.asleep(s) { set(.working("Waking your phone…")); adb.run(["-s", s, "shell", "input keyevent KEYCODE_WAKEUP"]); Thread.sleep(forTimeInterval: 1.0) }
         // A helper left running by an earlier session (app quit, phone went offline) can hold the phone's video encoder: clear it first.
-        adb.run(["-s", s, "shell", "pkill -f com.genymobile.scrcpy"])
+        adb.run(["-s", s, "shell", "pkill -f 'scrcpy.Server.*audio=[f]alse'"])
         for line in adb.run(["-s", s, "forward", "--list"]).output.split(separator: "\n") {
             let f = line.split(separator: " ").map(String.init)
             if f.count >= 3, f[2].hasPrefix("localabstract:scrcpy_") { adb.run(["-s", s, "forward", "--remove", f[1]]) }
@@ -220,7 +221,7 @@ final class FullMirror: ObservableObject {
         if let p = server, p.isRunning { p.terminate() }; server = nil
         if let s = serial {
             if let port = forwardPort { Adb.shared.run(["-s", s, "forward", "--remove", "tcp:\(port)"]) }
-            Adb.shared.run(["-s", s, "shell", "pkill -f com.genymobile.scrcpy"])
+            Adb.shared.run(["-s", s, "shell", "pkill -f 'scrcpy.Server.*audio=[f]alse'"])
         }
         forwardPort = nil
     }
