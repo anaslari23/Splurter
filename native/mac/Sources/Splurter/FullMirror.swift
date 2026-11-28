@@ -312,6 +312,7 @@ final class FullMirror: ObservableObject {
 struct FullMirrorView: View {
     @ObservedObject var m = FullMirror.shared
     @ObservedObject var mirror = Mirror.shared
+    @ObservedObject var lock = VirtualLock.shared
     var body: some View {
         VStack(spacing: 10) {
             GeometryReader { geo in
@@ -324,7 +325,7 @@ struct FullMirrorView: View {
                     Color.black
                     TouchLayer(layer: mirror.layer)
                     if let cut = sh.cutout { cut.applying(land ? CGAffineTransform(a: 0, b: 1, c: 1, d: 0, tx: 0, ty: 0).scaledBy(x: k, y: k) : CGAffineTransform(scaleX: k, y: k)).fill(.black).allowsHitTesting(false) }
-                    if m.phase == .live, m.mode == .own { StatusBar(shapeScale: k) }
+                    if m.phase == .live, m.mode == .own { StatusBar(shapeScale: k); IdleOverlay() }
                     if m.phase != .live { status }
                 }
                 .clipShape(outline)
@@ -349,6 +350,11 @@ struct FullMirrorView: View {
             }
             .contextMenu { // rarely needed, so out of the way of the navigation buttons
                 Button(m.mode == .own ? "Show the phone's own screen instead" : "Use the phone's apps on this Mac") { m.setMode(m.mode == .own ? .mirror : .own) }
+                if m.mode == .own {
+                    Toggle("Sleep after a minute of no use", isOn: $lock.idleEnabled)
+                    Toggle("Unlock with Touch ID or password", isOn: $lock.needsAuth)
+                    Toggle("Hide notification text on the lock screen", isOn: $lock.hideContent)
+                }
             }
             .padding(.horizontal, 14).padding(.vertical, 6)
             .background(DragArea().clipShape(Capsule())) // the bar's empty space drags the window too
@@ -360,8 +366,8 @@ struct FullMirrorView: View {
         .background(WindowClear())
         .frame(minWidth: 260, minHeight: 260)
         .onChange(of: mirror.aspect) { _, a in fitWindow(a) }
-        .onAppear { m.start() }
-        .onDisappear { m.stop() }
+        .onAppear { m.start(); lock.start() }
+        .onDisappear { m.stop(); lock.stop() }
     }
 
     /// Keeps the window phone-shaped when an app rotates the virtual screen (portrait <-> landscape).
@@ -379,7 +385,7 @@ struct FullMirrorView: View {
     }
 
     private func bar(_ icon: String, _ help: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon) }.buttonStyle(.plain).help(help).disabled(m.phase != .live)
+        Button(action: action) { Image(systemName: icon) }.buttonStyle(.plain).help(help).disabled(m.phase != .live || lock.state != .on)
     }
 
     @ViewBuilder private var status: some View {
@@ -439,17 +445,20 @@ final class TouchView: NSView {
         let p = convert(e.locationInWindow, from: nil)
         return (min(max(Double(p.x / bounds.width), 0), 1), min(max(Double(1 - p.y / bounds.height), 0), 1))
     }
-    private var movingWindow = false
+    private var movingWindow = false, swallowed = false // swallowed: this click only woke the lock overlay, so its drag/release must not reach the phone
     override func mouseDown(with e: NSEvent) {
         if e.modifierFlags.contains(.option) { movingWindow = true; window?.performDrag(with: e); return } // ⌥-drag moves the window
+        swallowed = !VirtualLock.shared.poke(); if swallowed { return }
         movingWindow = false; let p = norm(e); FullMirror.shared.touch(0, p.0, p.1)
     }
-    override func mouseDragged(with e: NSEvent) { guard !movingWindow else { return }; let p = norm(e); FullMirror.shared.touch(2, p.0, p.1) }
-    override func mouseUp(with e: NSEvent) { if movingWindow { movingWindow = false; return }; let p = norm(e); FullMirror.shared.touch(1, p.0, p.1) }
+    override func mouseDragged(with e: NSEvent) { guard !movingWindow, !swallowed else { return }; let p = norm(e); FullMirror.shared.touch(2, p.0, p.1) }
+    override func mouseUp(with e: NSEvent) { if swallowed { swallowed = false; return }; if movingWindow { movingWindow = false; return }; let p = norm(e); FullMirror.shared.touch(1, p.0, p.1) }
     /// Trackpad scrolling becomes a real finger drag (down, moves, up), so the phone's own fling and 120 Hz smoothness apply.
     /// Mouse wheels (no gesture phases) still use discrete wheel events.
     private var finger: (x: Double, y: Double)?
     override func scrollWheel(with e: NSEvent) {
+        guard VirtualLock.shared.state == .on else { return }
+        VirtualLock.shared.poke()
         guard e.hasPreciseScrollingDeltas, e.phase != [] || e.momentumPhase != [] else {
             let p = norm(e); FullMirror.shared.scroll(p.0, p.1, dy: Double(e.scrollingDeltaY) / (e.hasPreciseScrollingDeltas ? 8 : 1)); return
         }
@@ -463,6 +472,7 @@ final class TouchView: NSView {
         if e.phase.contains(.ended) || e.phase.contains(.cancelled), let f = finger { FullMirror.shared.touch(1, f.x, f.y); finger = nil }
     }
     override func keyDown(with e: NSEvent) {
+        guard VirtualLock.shared.poke() else { return }
         switch e.keyCode {
         case 51: FullMirror.shared.key(FullMirror.del)
         case 36: FullMirror.shared.key(FullMirror.enter)
