@@ -128,7 +128,7 @@ Build the same files locally with `VERSION=0.3.0 sh native/package.sh`.
 - **Phone on your Mac.** Needs Wireless debugging (same limits as call audio) and has only been tested on a Pixel 9a (Android 17). The virtual screen needs Android support for secondary displays, and some apps may not behave on a second screen. Android only offers a dock-style launcher on a second screen, so the home screen is Splurter's own (no widgets, folders or your icon layout). While the phone is locked and held awake, Splurter raises its screen-off timeout and restores it afterwards. A phone short of memory can be slow to start the helper (the Mac app times out after 25 seconds). Not tried with a PIN-locked phone or on secure screens. The basic fallback mirror fixes its video size at start (no rotation).
 - **Typing into the mirror** appends to or deletes from the end of the focused field (no cursor positioning).
 - **Single Mac per phone**, and one active phone connection at a time on the Mac.
-- **Untested:** switching Wi-Fi networks, and replying to a real chat notification.
+- **Untested:** Samsung (One UI), Xiaomi, OnePlus, real foldables and Android 11 to 16 phones other than a Pixel 9a (everything was tried on a Pixel 9a and Google emulators only), switching Wi-Fi networks, and replying to a real chat notification.
 
 ## Troubleshooting
 
