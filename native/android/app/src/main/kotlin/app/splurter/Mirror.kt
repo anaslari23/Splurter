@@ -64,7 +64,7 @@ class MirrorService : Service() {
         startForeground(3, Notification.Builder(this, "mirror_live").setSmallIcon(android.R.drawable.ic_menu_view)
             .setContentTitle("Sharing your screen with your Mac").build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
         instance = this
-        val mp = getSystemService(MediaProjectionManager::class.java).getMediaProjection(i.getIntExtra("code", 0), i.getParcelableExtra("data", Intent::class.java)!!)!!
+        val mp = getSystemService(MediaProjectionManager::class.java).getMediaProjection(i.getIntExtra("code", 0), @Suppress("DEPRECATION") i.getParcelableExtra<Intent>("data")!!)!!
         projection = mp
         mp.registerCallback(object : MediaProjection.Callback() { override fun onStop() { stopSelf() } }, null) // required on Android 14+
 

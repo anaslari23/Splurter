@@ -53,10 +53,10 @@ class LinkService : Service() {
         val n = Notification.Builder(this, "link").setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentTitle("Splurter").setContentText("Connected to your Mac in the background").build()
         startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-        registerReceiver(object : BroadcastReceiver() {
+        androidx.core.content.ContextCompat.registerReceiver(this, object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) = Phone.report(c, i.getStringExtra(TelephonyManager.EXTRA_STATE),
                 i.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER))
-        }, IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED), Context.RECEIVER_EXPORTED)
+        }, IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED), androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
         App.link.start()
     }
     override fun onStartCommand(i: Intent?, f: Int, id: Int) = START_STICKY

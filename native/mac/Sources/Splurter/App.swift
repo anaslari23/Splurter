@@ -9,6 +9,10 @@ struct SplurterApp: App {
         NSApplication.shared.setActivationPolicy(.accessory) // menu-bar only, no Dock icon
         Notifier.shared.setup()
         Link.shared.start()
+        // Quitting mid-call or mid-mirror must not leave helpers running on the phone (a call helper keeps the phone's mic muted).
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
+            CallAudio.shared.shutdownNow(); PhoneAudio.shared.shutdownNow(); FullMirror.shared.shutdownNow()
+        }
     }
 
     var body: some Scene {
@@ -41,6 +45,7 @@ struct MenuView: View {
     @ObservedObject var link: Link
     @Environment(\.openWindow) private var openWindow
     @ObservedObject private var callAudio = CallAudio.shared
+    @ObservedObject private var audioOut = PhoneAudio.shared
     @State private var showDial = false
     @State private var selectedPlayer = ""
     @State private var number = ""
@@ -146,10 +151,15 @@ struct MenuView: View {
                 }.buttonStyle(.plain).frame(maxWidth: .infinity)
             }
             HStack(spacing: 8) {
+                Button { audioOut.toggle() } label: { // where the phone's sound plays: the phone (default) or this Mac
+                    Image(systemName: audioOut.state == .mac ? "laptopcomputer" : "iphone.gen3")
+                }.buttonStyle(.plain).help(audioOut.state == .mac ? "Playing on this Mac. Click to play on the phone again." : "Playing on the phone. Click to play its sound on this Mac.")
                 Image(systemName: link.volume == 0 ? "speaker.slash.fill" : "speaker.fill").foregroundStyle(.secondary).frame(width: 16)
                 Slider(value: Binding(get: { link.volume }, set: { link.setVolume($0) }), in: 0...1)
                 Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
             }.font(.caption)
+            if case .failed(let e) = audioOut.state { Text(e).font(.caption2).foregroundStyle(.orange).frame(maxWidth: .infinity, alignment: .leading) }
+            if audioOut.state == .starting { Text("Starting…").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
         }
         .padding(12).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
     }

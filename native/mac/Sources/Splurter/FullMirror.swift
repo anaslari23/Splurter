@@ -11,7 +11,6 @@ import SwiftUI
 final class FullMirror: ObservableObject {
     static let shared = FullMirror()
     enum Phase: Equatable { case idle, working(String), live, failed(String), needsUnlock }
-    struct Shape { var w = 1080.0, h = 2424.0, radius = 0.0; var hole: (x: Double, y: Double, r: Double)? }
 
     /// own: apps run on a second, virtual screen of the phone shown here, so the phone itself stays free (its real screen is untouched).
     /// mirror: shows what the phone's own screen shows (lock screen, always-on display), and blanks the phone while you use it.
@@ -19,7 +18,7 @@ final class FullMirror: ObservableObject {
     @Published var mode = Mode(rawValue: UserDefaults.standard.string(forKey: "phoneMode2") ?? "") ?? .own
     func setMode(_ m: Mode) { guard m != mode else { return }; mode = m; UserDefaults.standard.set(m.rawValue, forKey: "phoneMode2"); stop(); DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { self.start() } }
     @Published var phase = Phase.idle
-    @Published var shape = Shape()
+    @Published var shape = PhoneShape()
     private let work = DispatchQueue(label: "fullmirror")
     private let ctl = DispatchQueue(label: "fullmirror.control")
     private var gen = 0
@@ -28,6 +27,7 @@ final class FullMirror: ObservableObject {
     private var frame = (w: 0, h: 0)
     private var lastInput = Date.distantPast
     private var displayId: Int?
+    private var baseSize = "" // "Physical size: WxH" when this session started
     private var holding = false // the phone was locked: kept awake with its panel off so the virtual screen keeps running
 
     /// Own-screen mode needs a home screen: Android's launcher only offers a dock on a second display, so the phone app ships its own
@@ -46,6 +46,8 @@ final class FullMirror: ObservableObject {
         work.async { self.pipeline(g) }
     }
 
+    func restart() { stop(); DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { self.start() } }
+    func shutdownNow() { gen += 1; work.sync { teardown() } }
     func stop() { gen += 1; work.async { self.teardown() }; set(.idle) }
 
     private func pipeline(_ g: Int) {
@@ -54,7 +56,7 @@ final class FullMirror: ObservableObject {
         guard let s = adb.findPhone(log: log, reconnecting: { self.set(.working("Reconnecting to your phone…")) }) else {
             return set(.failed("Your phone isn't reachable for wireless debugging. Turn on Developer options, Wireless debugging (same Wi-Fi), or pair it in “Call audio setup…”."))
         }
-        serial = s; frame = (0, 0); holding = false; restoreTimeout(s) // a crash during an earlier lock-hold would have left the screen timeout raised guard g == gen else { return }
+        serial = s; frame = (0, 0); holding = false; baseSize = ""; restoreTimeout(s) // a crash during an earlier lock-hold would have left the screen timeout raised guard g == gen else { return }
         guard let jar = Bundle.main.url(forResource: "scrcpy-server", withExtension: "jar") else { return set(.failed("The app is missing its phone-mirror helper")) }
         let r = adb.run(["-s", s, "push", jar.path, "/data/local/tmp/scrcpy-server.jar"], timeout: 30)
         guard r.status == 0 else { return set(.failed("Could not copy the helper to the phone: \(r.output.prefix(100))")) }
@@ -73,7 +75,7 @@ final class FullMirror: ObservableObject {
         // A sleeping phone sends no frames: wake it (harmless if awake). If it's PIN-locked the user still has to unlock it once.
         if Self.asleep(s) { set(.working("Waking your phone…")); adb.run(["-s", s, "shell", "input keyevent KEYCODE_WAKEUP"]); Thread.sleep(forTimeInterval: 1.0) }
         // A helper left running by an earlier session (app quit, phone went offline) can hold the phone's video encoder: clear it first.
-        adb.run(["-s", s, "shell", "pkill -f com.genymobile.scrcpy"])
+        adb.run(["-s", s, "shell", "pkill -f 'scrcpy.Server.*audio=[f]alse'"])
         for line in adb.run(["-s", s, "forward", "--list"]).output.split(separator: "\n") {
             let f = line.split(separator: " ").map(String.init)
             if f.count >= 3, f[2].hasPrefix("localabstract:scrcpy_") { adb.run(["-s", s, "forward", "--remove", f[1]]) }
@@ -115,8 +117,14 @@ final class FullMirror: ObservableObject {
     /// Pressing the power button again (it falls asleep once more) hands the phone back: panel on, normal behaviour.
     private func watchWakefulness(_ s: String, _ g: Int) {
         DispatchQueue.global().async {
-            let adb = Adb.shared; var last = "", quietUntil = Date.distantPast, renewed = Date()
+            let adb = Adb.shared; var last = "", quietUntil = Date.distantPast, renewed = Date(), ticks = 0
             while g == self.gen {
+                ticks += 1
+                // A foldable folded or unfolded mid-session changes the real screen size: rebuild the window for the new shape.
+                if ticks % 5 == 0, let now = Self.screenSize(s) {
+                    if self.baseSize.isEmpty { self.baseSize = now }
+                    else if now != self.baseSize { self.log("screen changed (\(self.baseSize) -> \(now)): restarting"); DispatchQueue.main.async { self.restart() }; return }
+                }
                 let w = adb.run(["-s", s, "shell", "dumpsys power | grep -m1 mWakefulness="], timeout: 10).output.trimmingCharacters(in: .whitespacesAndNewlines)
                 if w != last { self.log("phone \(w)") }
                 let asleepNow = !w.isEmpty && !w.contains("Awake")
@@ -151,6 +159,10 @@ final class FullMirror: ObservableObject {
         }
     }
 
+    private static func screenSize(_ s: String) -> String? {
+        let o = Adb.shared.run(["-s", s, "shell", "wm size"], timeout: 10).output
+        return o.range(of: #"Physical size: \d+x\d+"#, options: .regularExpression).map { String(o[$0]) }
+    }
     private static func asleep(_ s: String) -> Bool { !Adb.shared.run(["-s", s, "shell", "dumpsys power | grep mWakefulness="]).output.contains("Awake") }
     private static func keyguardUp(_ s: String) -> Bool { Adb.shared.run(["-s", s, "shell", "dumpsys window | grep isKeyguardShowing"]).output.contains("isKeyguardShowing=true") }
 
@@ -209,23 +221,15 @@ final class FullMirror: ObservableObject {
         if let p = server, p.isRunning { p.terminate() }; server = nil
         if let s = serial {
             if let port = forwardPort { Adb.shared.run(["-s", s, "forward", "--remove", "tcp:\(port)"]) }
-            Adb.shared.run(["-s", s, "shell", "pkill -f com.genymobile.scrcpy"])
+            Adb.shared.run(["-s", s, "shell", "pkill -f 'scrcpy.Server.*audio=[f]alse'"])
         }
         forwardPort = nil
     }
 
-    /// Corner radius and camera hole straight from the phone, so the window matches its shape.
-    private func readShape(_ s: String) -> Shape {
-        let d = Adb.shared.run(["-s", s, "shell", "dumpsys display; wm size"]).output
-        func first(_ pattern: String) -> [String]? {
-            guard let re = try? NSRegularExpression(pattern: pattern), let m = re.firstMatch(in: d, range: NSRange(d.startIndex..., in: d)) else { return nil }
-            return (1..<m.numberOfRanges).map { String(d[Range(m.range(at: $0), in: d)!]) }
-        }
-        var sh = Shape()
-        if let v = first(#"Physical size: (\d+)x(\d+)"#), let w = Double(v[0]), let h = Double(v[1]) { sh.w = w; sh.h = h }
-        if let v = first(#"position=TopLeft, radius=(\d+)"#), let r = Double(v[0]) { sh.radius = r }
-        if let v = first(#"cutoutSpec=\{m ([\d.]+),([\d.]+) a ([\d.]+),"#), let x = Double(v[0]), let y = Double(v[1]), let r = Double(v[2]) { sh.hole = (x - r, y, r) }
-        log("shape \(sh)")
+    /// Corner radii and camera cutout straight from the phone, so the window matches its shape.
+    private func readShape(_ s: String) -> PhoneShape {
+        let sh = PhoneShape.read(Adb.shared.run(["-s", s, "shell", "dumpsys display; wm size; wm density"]).output)
+        log("shape \(sh.w)x\(sh.h) corners \(sh.tl)/\(sh.tr)/\(sh.br)/\(sh.bl) cutout \(sh.cutout?.boundingRect.debugDescription ?? "none")")
         DispatchQueue.main.async { self.shape = sh }
         return sh
     }
@@ -309,20 +313,24 @@ final class FullMirror: ObservableObject {
 struct FullMirrorView: View {
     @ObservedObject var m = FullMirror.shared
     @ObservedObject var mirror = Mirror.shared
+    @ObservedObject var lock = VirtualLock.shared
     var body: some View {
         VStack(spacing: 10) {
             GeometryReader { geo in
                 let land = mirror.aspect > 1 // an app rotated the virtual screen: the camera hole moves to the left edge, like a phone turned sideways
-                let k = geo.size.width / (land ? m.shape.h : m.shape.w), r = m.shape.radius * k
+                let k = geo.size.width / (land ? m.shape.h : m.shape.w), sh = m.shape
+                // Landscape is the phone transposed, so top-right becomes bottom-left and vice versa; the cutout is turned the same way.
+                let c = land ? (sh.tl, sh.bl, sh.br, sh.tr) : (sh.tl, sh.tr, sh.br, sh.bl)
+                let outline = UnevenRoundedRectangle(topLeadingRadius: c.0 * k, bottomLeadingRadius: c.3 * k, bottomTrailingRadius: c.2 * k, topTrailingRadius: c.1 * k, style: .continuous)
                 ZStack {
                     Color.black
                     TouchLayer(layer: mirror.layer)
-                    if let h = m.shape.hole { Circle().fill(.black).frame(width: h.r * 2 * k, height: h.r * 2 * k).position(x: (land ? h.y : h.x) * k, y: (land ? h.x : h.y) * k).allowsHitTesting(false) }
-                    if m.phase == .live, m.mode == .own { StatusBar(shapeScale: k) }
+                    if let cut = sh.cutout { cut.applying(land ? CGAffineTransform(a: 0, b: 1, c: 1, d: 0, tx: 0, ty: 0).scaledBy(x: k, y: k) : CGAffineTransform(scaleX: k, y: k)).fill(.black).allowsHitTesting(false) }
+                    if m.phase == .live, m.mode == .own { StatusBar(shapeScale: k); IdleOverlay() }
                     if m.phase != .live { status }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: r, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: r, style: .continuous).strokeBorder(.white.opacity(0.25), lineWidth: 2))
+                .clipShape(outline)
+                .overlay(outline.strokeBorder(.white.opacity(0.25), lineWidth: 2))
             }
             .aspectRatio(mirror.aspect, contentMode: .fit)
             HStack(spacing: 22) {
@@ -343,6 +351,11 @@ struct FullMirrorView: View {
             }
             .contextMenu { // rarely needed, so out of the way of the navigation buttons
                 Button(m.mode == .own ? "Show the phone's own screen instead" : "Use the phone's apps on this Mac") { m.setMode(m.mode == .own ? .mirror : .own) }
+                if m.mode == .own {
+                    Toggle("Sleep after a minute of no use", isOn: $lock.idleEnabled)
+                    Toggle("Unlock with Touch ID or password", isOn: $lock.needsAuth)
+                    Toggle("Hide notification text on the lock screen", isOn: $lock.hideContent)
+                }
             }
             .padding(.horizontal, 14).padding(.vertical, 6)
             .background(DragArea().clipShape(Capsule())) // the bar's empty space drags the window too
@@ -354,8 +367,8 @@ struct FullMirrorView: View {
         .background(WindowClear())
         .frame(minWidth: 260, minHeight: 260)
         .onChange(of: mirror.aspect) { _, a in fitWindow(a) }
-        .onAppear { m.start() }
-        .onDisappear { m.stop() }
+        .onAppear { m.start(); lock.start() }
+        .onDisappear { m.stop(); lock.stop() }
     }
 
     /// Keeps the window phone-shaped when an app rotates the virtual screen (portrait <-> landscape).
@@ -373,7 +386,7 @@ struct FullMirrorView: View {
     }
 
     private func bar(_ icon: String, _ help: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon) }.buttonStyle(.plain).help(help).disabled(m.phase != .live)
+        Button(action: action) { Image(systemName: icon) }.buttonStyle(.plain).help(help).disabled(m.phase != .live || lock.state != .on)
     }
 
     @ViewBuilder private var status: some View {
@@ -433,17 +446,20 @@ final class TouchView: NSView {
         let p = convert(e.locationInWindow, from: nil)
         return (min(max(Double(p.x / bounds.width), 0), 1), min(max(Double(1 - p.y / bounds.height), 0), 1))
     }
-    private var movingWindow = false
+    private var movingWindow = false, swallowed = false // swallowed: this click only woke the lock overlay, so its drag/release must not reach the phone
     override func mouseDown(with e: NSEvent) {
         if e.modifierFlags.contains(.option) { movingWindow = true; window?.performDrag(with: e); return } // ⌥-drag moves the window
+        swallowed = !VirtualLock.shared.poke(); if swallowed { return }
         movingWindow = false; let p = norm(e); FullMirror.shared.touch(0, p.0, p.1)
     }
-    override func mouseDragged(with e: NSEvent) { guard !movingWindow else { return }; let p = norm(e); FullMirror.shared.touch(2, p.0, p.1) }
-    override func mouseUp(with e: NSEvent) { if movingWindow { movingWindow = false; return }; let p = norm(e); FullMirror.shared.touch(1, p.0, p.1) }
+    override func mouseDragged(with e: NSEvent) { guard !movingWindow, !swallowed else { return }; let p = norm(e); FullMirror.shared.touch(2, p.0, p.1) }
+    override func mouseUp(with e: NSEvent) { if swallowed { swallowed = false; return }; if movingWindow { movingWindow = false; return }; let p = norm(e); FullMirror.shared.touch(1, p.0, p.1) }
     /// Trackpad scrolling becomes a real finger drag (down, moves, up), so the phone's own fling and 120 Hz smoothness apply.
     /// Mouse wheels (no gesture phases) still use discrete wheel events.
     private var finger: (x: Double, y: Double)?
     override func scrollWheel(with e: NSEvent) {
+        guard VirtualLock.shared.state == .on else { return }
+        VirtualLock.shared.poke()
         guard e.hasPreciseScrollingDeltas, e.phase != [] || e.momentumPhase != [] else {
             let p = norm(e); FullMirror.shared.scroll(p.0, p.1, dy: Double(e.scrollingDeltaY) / (e.hasPreciseScrollingDeltas ? 8 : 1)); return
         }
@@ -457,6 +473,7 @@ final class TouchView: NSView {
         if e.phase.contains(.ended) || e.phase.contains(.cancelled), let f = finger { FullMirror.shared.touch(1, f.x, f.y); finger = nil }
     }
     override func keyDown(with e: NSEvent) {
+        guard VirtualLock.shared.poke() else { return }
         switch e.keyCode {
         case 51: FullMirror.shared.key(FullMirror.del)
         case 36: FullMirror.shared.key(FullMirror.enter)
@@ -504,16 +521,22 @@ struct StatusBar: View {
     }
 }
 
+private struct ShadeHeight: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
 struct ShadeView: View {
     let close: () -> Void
     @ObservedObject var link = Link.shared
+    @State private var listHeight: CGFloat = 80
     var body: some View {
         VStack(spacing: 8) {
             HStack { Text("Notifications").font(.headline); Spacer()
                 if !link.shade.isEmpty { Button("Clear all") { link.shade.forEach { link.sendMessage(["t": "dismiss", "id": $0.id]) } }.buttonStyle(.plain).font(.caption) }
                 Button { close() } label: { Image(systemName: "chevron.up") }.buttonStyle(.plain) }
             if link.shade.isEmpty { Text("No notifications").font(.callout).foregroundStyle(.secondary).padding(.vertical, 18) }
-            ScrollView {
+            if !link.shade.isEmpty { ScrollView {
                 VStack(spacing: 6) {
                     ForEach(link.shade.prefix(30)) { n in
                         HStack(alignment: .top, spacing: 8) {
@@ -528,7 +551,11 @@ struct ShadeView: View {
                         }.padding(8).background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
                     }
                 }
-            }.frame(maxHeight: 320)
+                .background(GeometryReader { g in Color.clear.preference(key: ShadeHeight.self, value: g.size.height) })
+            }
+            // A bare ScrollView has no natural height, so it collapsed to a sliver: give it its content's height (up to 320).
+            .onPreferenceChange(ShadeHeight.self) { listHeight = $0 }
+            .frame(height: min(max(listHeight, 80), 320)) }
         }
         .foregroundStyle(.white).padding(12).background(Color(white: 0.08).opacity(0.97), in: RoundedRectangle(cornerRadius: 18)).padding(.horizontal, 10).padding(.top, 6)
     }

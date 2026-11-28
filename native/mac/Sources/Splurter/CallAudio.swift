@@ -45,6 +45,8 @@ final class CallAudio: ObservableObject {
         work.async { self.runPipeline(gen) }
     }
 
+    func shutdownNow() { generation += 1; work.sync { teardown() } }
+
     func stop() {
         generation += 1
         work.async { self.teardown(); self.set(.idle) }
