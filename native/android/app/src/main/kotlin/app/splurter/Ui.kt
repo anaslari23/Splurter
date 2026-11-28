@@ -48,7 +48,10 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun SplurterTheme(content: @Composable () -> Unit) {
     val ctx = LocalContext.current
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx), content = content)
+    val dark = isSystemInDarkTheme()
+    // Material You colours need Android 12; Android 11 has no such resources (it crashed there), so it gets the plain palette.
+    val colors = if (android.os.Build.VERSION.SDK_INT >= 31) { if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx) } else if (dark) androidx.compose.material3.darkColorScheme() else androidx.compose.material3.lightColorScheme()
+    MaterialTheme(colorScheme = colors, content = content)
 }
 
 class Feature(val title: String, val desc: String, val icon: ImageVector, val granted: Boolean, val actionLabel: String = "Allow", val onAllow: () -> Unit)
