@@ -21,7 +21,7 @@ Security problems go to a private report, not a public issue: see [SECURITY.md](
 
 - A Mac with Xcode 16 or newer (Swift 6 toolchain, macOS 15 SDK). The Mac app needs macOS 15+.
 - A JDK 17 and the Android SDK (Android Studio or the command-line tools). The build scripts look for a JDK on their own, or you can set `JAVA_HOME`.
-- An Android 13+ phone and a Mac on the same Wi-Fi. During development, wireless debugging (`adb pair` / `adb connect`) is convenient, and it is required for the call-audio and phone-window features.
+- An Android 11+ phone and a Mac on the same Wi-Fi. During development, wireless debugging (`adb pair` / `adb connect`) is convenient, and it is required for the call-audio and phone-window features.
 
 ```bash
 cd native/mac && ./build_app.sh --install      # build and install the Mac app into /Applications

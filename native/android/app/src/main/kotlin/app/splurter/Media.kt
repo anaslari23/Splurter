@@ -35,9 +35,9 @@ object Media {
     /** Volume changes (hardware keys, Mac slider) arrive as this broadcast. */
     fun init(c: Context) {
         ctx = c.applicationContext
-        ctx.registerReceiver(object : BroadcastReceiver() {
+        androidx.core.content.ContextCompat.registerReceiver(ctx, object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) { if (i.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1) == AudioManager.STREAM_MUSIC) sendVolume() }
-        }, IntentFilter("android.media.VOLUME_CHANGED_ACTION"), Context.RECEIVER_EXPORTED)
+        }, IntentFilter("android.media.VOLUME_CHANGED_ACTION"), androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
     }
 
     /** Needs notification access (the same grant the notification mirror uses). */

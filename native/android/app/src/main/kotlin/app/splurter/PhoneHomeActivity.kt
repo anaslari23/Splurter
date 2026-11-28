@@ -86,40 +86,83 @@ class PhoneHomeActivity : ComponentActivity() {
         return intents.mapNotNull { pm.resolveActivity(it, 0)?.activityInfo?.packageName }.distinct()
     }
 
+    /** The look of the phone's own launcher, picked from the HOME app it has set. Unknown launchers get the generic look. */
+    private class Look(val searchAtBottom: Boolean, val bigClock: Boolean, val columns: Int, val iconDp: Int, val squircle: Boolean)
+
+    private fun look(): Look {
+        val home = packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName.orEmpty()
+        return when {
+            home.contains("nexuslauncher") -> Look(searchAtBottom = true, bigClock = true, columns = 5, iconDp = 56, squircle = false) // Pixel Launcher
+            home.startsWith("com.sec.android.app.launcher") -> Look(searchAtBottom = false, bigClock = false, columns = 5, iconDp = 52, squircle = true) // One UI Home
+            home.startsWith("com.miui.home") || home.startsWith("net.oneplus") -> Look(searchAtBottom = false, bigClock = false, columns = 4, iconDp = 56, squircle = true)
+            else -> Look(searchAtBottom = false, bigClock = true, columns = 4, iconDp = 58, squircle = false)
+        }
+    }
+
+    /** The phone's own wallpaper when the system lets us read it; null means "use the gradient". */
+    private fun wallpaper(): ImageBitmap? = runCatching {
+        android.app.WallpaperManager.getInstance(this).drawable?.let { d ->
+            val b = Bitmap.createBitmap(360, 780, Bitmap.Config.ARGB_8888)
+            // crop to fill, like a launcher does
+            val s = maxOf(360f / d.intrinsicWidth, 780f / d.intrinsicHeight)
+            val w = (d.intrinsicWidth * s).toInt(); val h = (d.intrinsicHeight * s).toInt()
+            d.setBounds((360 - w) / 2, (780 - h) / 2, (360 + w) / 2, (780 + h) / 2); d.draw(Canvas(b))
+            b.asImageBitmap()
+        }
+    }.getOrNull()
+
     @Composable
     private fun Home() {
         BackHandler(true) {} // this is the root: Back does nothing here
         var apps by remember { mutableStateOf(emptyList<Item>()) }
         var query by remember { mutableStateOf("") }
         var now by remember { mutableStateOf(LocalDateTime.now()) }
+        val look = remember { look() }
+        val wall = remember { wallpaper() }
         LaunchedEffect(Unit) { apps = load() }
         LaunchedEffect(Unit) { while (true) { now = LocalDateTime.now(); delay(1000L * (61 - now.second)) } }
         val dock = remember(apps) { dockPackages().mapNotNull { p -> apps.firstOrNull { it.pkg == p } } }
         val shown = remember(apps, query) { if (query.isBlank()) apps else apps.filter { it.label.contains(query, ignoreCase = true) } }
 
-        Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF070B1A), Color(0xFF14264A), Color(0xFF3A2A66), Color(0xFF7A3F73)))).systemBarsPadding().padding(horizontal = 14.dp)) {
-            Spacer(Modifier.height(40.dp)) // room for the Mac window's status bar, which Android doesn't draw on this screen
-            Text(now.format(DateTimeFormatter.ofPattern("h:mm")), color = Color.White, fontSize = 72.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Light, modifier = Modifier.padding(start = 8.dp))
-            Text(now.format(DateTimeFormatter.ofPattern("EEE, d MMM")), color = Color.White.copy(alpha = 0.9f), fontSize = 18.sp, modifier = Modifier.padding(start = 10.dp, bottom = 12.dp))
-            TextField(query, { query = it }, placeholder = { Text("Search apps") }, singleLine = true, shape = RoundedCornerShape(28.dp),
-                colors = TextFieldDefaults.colors(focusedContainerColor = Color(0x55FFFFFF), unfocusedContainerColor = Color(0x2EFFFFFF),
-                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-                    focusedPlaceholderColor = Color.White.copy(alpha = 0.8f), unfocusedPlaceholderColor = Color.White.copy(alpha = 0.8f)),
-                modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(10.dp))
-            LazyVerticalGrid(GridCells.Fixed(4), Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                items(shown, key = { it.pkg + it.cls }) { AppCell(it) }
+        BoxWithConstraints(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF070B1A), Color(0xFF14264A), Color(0xFF3A2A66), Color(0xFF7A3F73))))) {
+            if (wall != null) Image(wall, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+            // Short or wide screens (a foldable's inner display, a tablet) have no room for a big clock above the grid: put it beside the
+            // search bar, and use more columns the wider the screen is.
+            val compact = maxHeight < 560.dp
+            val columns = if (maxWidth > 600.dp) (maxWidth / 96.dp).toInt().coerceIn(look.columns, 10) else look.columns
+            val search = @Composable {
+                TextField(query, { query = it }, placeholder = { Text("Search apps") }, singleLine = true, shape = RoundedCornerShape(28.dp),
+                    colors = TextFieldDefaults.colors(focusedContainerColor = Color(0x55FFFFFF), unfocusedContainerColor = Color(0x2EFFFFFF),
+                        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                        focusedPlaceholderColor = Color.White.copy(alpha = 0.8f), unfocusedPlaceholderColor = Color.White.copy(alpha = 0.8f)),
+                    modifier = if (compact) Modifier.width(280.dp) else Modifier.fillMaxWidth())
             }
-            if (dock.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(vertical = 10.dp).clip(RoundedCornerShape(32.dp)).background(Color(0x2EFFFFFF)).padding(vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly) { dock.forEach { Icon(it) } }
+            val clock = @Composable {
+                Column {
+                    Text(now.format(DateTimeFormatter.ofPattern("h:mm")), color = Color.White, fontSize = if (compact) 36.sp else if (look.bigClock) 72.sp else 52.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Light, modifier = Modifier.padding(start = 8.dp))
+                    Text(now.format(DateTimeFormatter.ofPattern("EEE, d MMM")), color = Color.White.copy(alpha = 0.9f), fontSize = if (compact) 14.sp else 18.sp, modifier = Modifier.padding(start = 10.dp, bottom = if (compact) 0.dp else 12.dp))
+                }
+            }
+            Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 14.dp)) {
+                Spacer(Modifier.height(if (compact) 28.dp else 40.dp)) // room for the Mac window's status bar, which Android doesn't draw on this screen
+                if (compact) Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) { clock(); search() }
+                else { clock(); if (!look.searchAtBottom) { search(); Spacer(Modifier.height(10.dp)) } }
+                LazyVerticalGrid(GridCells.Fixed(columns), Modifier.weight(1f).heightIn(min = 120.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 16.dp)) {
+                    items(shown, key = { it.pkg + it.cls }) { AppCell(it, look) }
+                }
+                if (dock.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(vertical = if (compact) 4.dp else 10.dp).clip(RoundedCornerShape(32.dp)).background(Color(0x2EFFFFFF)).padding(vertical = if (compact) 6.dp else 12.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly) { dock.forEach { Icon(it) } }
+                if (!compact && look.searchAtBottom) { search(); Spacer(Modifier.height(8.dp)) }
+            }
         }
     }
 
     @Composable private fun Icon(i: Item) = Image(i.icon, i.label, Modifier.size(56.dp).clickable { launch(i) })
 
     @Composable
-    private fun AppCell(i: Item) = Column(Modifier.clickable { launch(i) }.padding(2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Image(i.icon, i.label, Modifier.size(58.dp).shadow(6.dp, androidx.compose.foundation.shape.CircleShape))
+    private fun AppCell(i: Item, look: Look) = Column(Modifier.clickable { launch(i) }.padding(2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Image(i.icon, i.label, Modifier.size(look.iconDp.dp).shadow(6.dp, if (look.squircle) RoundedCornerShape(30) else androidx.compose.foundation.shape.CircleShape))
         Spacer(Modifier.height(4.dp))
         Text(i.label, color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

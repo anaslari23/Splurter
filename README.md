@@ -58,7 +58,7 @@ Build the artifacts yourself (see [Build](#build)); there are no prebuilt releas
 
 **Mac** (macOS 15+): open `Splurter-<version>.dmg` and drag Splurter to Applications. The app is ad-hoc signed and not notarized, so the first launch needs right-click, then Open (or System Settings, Privacy & Security, Open Anyway). Allow notifications when asked.
 
-**Android** (13+): install `Splurter-<version>.apk` (allow installs from your file manager or browser). Open the app and use the **Features** list to grant what you want:
+**Android** (11+; built for 11 and newer but only tested on Android 17 so far): install `Splurter-<version>.apk` (allow installs from your file manager or browser). Open the app and use the **Features** list to grant what you want:
 
 | Feature | What to enable |
 |---|---|
