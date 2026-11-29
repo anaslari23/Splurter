@@ -521,41 +521,36 @@ struct StatusBar: View {
     }
 }
 
-private struct ShadeHeight: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
 
 struct ShadeView: View {
     let close: () -> Void
     @ObservedObject var link = Link.shared
-    @State private var listHeight: CGFloat = 80
+    private var list: some View {
+        VStack(spacing: 6) {
+            ForEach(link.shade.prefix(30)) { n in
+                HStack(alignment: .top, spacing: 8) {
+                    Group { if let i = NSImage(contentsOf: Notifier.iconURL(n.pkg)) { Image(nsImage: i).resizable() } else { Image(systemName: "bell.fill") } }.frame(width: 28, height: 28)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(n.app).font(.caption2).foregroundStyle(.secondary)
+                        Text(n.title).font(.callout.weight(.semibold)).lineLimit(1)
+                        if !n.text.isEmpty { Text(n.text).font(.caption).lineLimit(2).foregroundStyle(.secondary) }
+                    }
+                    Spacer(minLength: 0)
+                    Button { link.sendMessage(["t": "dismiss", "id": n.id]) } label: { Image(systemName: "xmark") }.buttonStyle(.plain).font(.caption2)
+                }.padding(8).background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+            }
+        }
+    }
     var body: some View {
         VStack(spacing: 8) {
             HStack { Text("Notifications").font(.headline); Spacer()
                 if !link.shade.isEmpty { Button("Clear all") { link.shade.forEach { link.sendMessage(["t": "dismiss", "id": $0.id]) } }.buttonStyle(.plain).font(.caption) }
                 Button { close() } label: { Image(systemName: "chevron.up") }.buttonStyle(.plain) }
             if link.shade.isEmpty { Text("No notifications").font(.callout).foregroundStyle(.secondary).padding(.vertical, 18) }
-            if !link.shade.isEmpty { ScrollView {
-                VStack(spacing: 6) {
-                    ForEach(link.shade.prefix(30)) { n in
-                        HStack(alignment: .top, spacing: 8) {
-                            Group { if let i = NSImage(contentsOf: Notifier.iconURL(n.pkg)) { Image(nsImage: i).resizable() } else { Image(systemName: "bell.fill") } }.frame(width: 28, height: 28)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(n.app).font(.caption2).foregroundStyle(.secondary)
-                                Text(n.title).font(.callout.weight(.semibold)).lineLimit(1)
-                                if !n.text.isEmpty { Text(n.text).font(.caption).lineLimit(2).foregroundStyle(.secondary) }
-                            }
-                            Spacer(minLength: 0)
-                            Button { link.sendMessage(["t": "dismiss", "id": n.id]) } label: { Image(systemName: "xmark") }.buttonStyle(.plain).font(.caption2)
-                        }.padding(8).background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-                    }
-                }
-                .background(GeometryReader { g in Color.clear.preference(key: ShadeHeight.self, value: g.size.height) })
+            if !link.shade.isEmpty {
+                // Content height up to 320, then it scrolls (ViewThatFits picks the plain list while it fits, so there's no height to measure).
+                ViewThatFits(in: .vertical) { list; ScrollView { list } }.frame(maxHeight: 320)
             }
-            // A bare ScrollView has no natural height, so it collapsed to a sliver: give it its content's height (up to 320).
-            .onPreferenceChange(ShadeHeight.self) { listHeight = $0 }
-            .frame(height: min(max(listHeight, 80), 320)) }
         }
         .foregroundStyle(.white).padding(12).background(Color(white: 0.08).opacity(0.97), in: RoundedRectangle(cornerRadius: 18)).padding(.horizontal, 10).padding(.top, 6)
     }
