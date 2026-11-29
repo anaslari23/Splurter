@@ -68,6 +68,8 @@ struct MenuView: View {
             .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
             .frame(width: 372, height: min(contentH, maxHeight))
             .background(M3.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .background(RoundWindow())
             .animation(.spring(response: 0.35, dampingFraction: 0.85), value: showSettings)
             .animation(.spring(response: 0.35, dampingFraction: 0.85), value: showDial)
             .onDrop(of: [.fileURL], isTargeted: nil) { providers in // drop files anywhere on the popover to send
@@ -83,7 +85,7 @@ struct MenuView: View {
                 emptyState
             } else {
                 if let c = link.call { callCard(c) }
-                if connected { mediaCard }
+                if connected, !link.players.isEmpty { mediaCard } // no player: no card, so no blank gap that comes and goes
                 actions
                 if showDial { dialForm }
                 if let t = link.transfer { Label(t, systemImage: "arrow.up.arrow.down.circle").font(.caption).foregroundStyle(M3.text3) }
@@ -398,4 +400,21 @@ struct WelcomeView: View {
             Text(text).font(.callout)
         }
     }
+}
+
+/// The menu-bar window itself has square corners: make it transparent and let the clipped content show through, shadow included.
+struct RoundWindow: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        DispatchQueue.main.async {
+            guard let w = v.window else { return }
+            w.isOpaque = false; w.backgroundColor = .clear
+            // the system draws its own small-radius rim on the frame views: give every one of them the same radius and no border
+            var x: NSView? = v
+            while let y = x { y.wantsLayer = true; y.layer?.cornerRadius = 26; y.layer?.cornerCurve = .continuous; y.layer?.masksToBounds = true; y.layer?.borderWidth = 0; y.layer?.backgroundColor = .clear; x = y.superview }
+            w.invalidateShadow()
+        }
+        return v
+    }
+    func updateNSView(_ v: NSView, context: Context) { DispatchQueue.main.async { v.window?.invalidateShadow() } }
 }
