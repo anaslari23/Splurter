@@ -32,6 +32,7 @@ class App : Application() {
                     "reply" -> NotifService.instance?.reply(m.getString("id"), m.getString("text"))
                     "tap", "swipe", "key", "text" -> ControlService.instance?.handle(m)
                     "media_cmd", "volume_set" -> Media.handle(m)
+                    "mac_status" -> MacWidget.save(this, m)
                     "awake" -> Status.awake(this, m.optBoolean("on"))
                     "mirror_start" -> Mirror.request(this)
                     "mirror_stop" -> MirrorService.instance?.stopSelf()

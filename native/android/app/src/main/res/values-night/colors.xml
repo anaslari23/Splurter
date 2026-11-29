@@ -1,0 +1,7 @@
+<resources>
+    <color name="w_bg">#242528</color>
+    <color name="w_tile">#34363A</color>
+    <color name="w_text">#E8EAED</color>
+    <color name="w_text2">#9AA0A6</color>
+    <color name="w_ok">#81C995</color>
+</resources>

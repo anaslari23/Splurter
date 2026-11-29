@@ -47,6 +47,7 @@ struct MenuView: View {
     @ObservedObject private var callAudio = CallAudio.shared
     @ObservedObject private var audioOut = PhoneAudio.shared
     @ObservedObject private var fm = FullMirror.shared
+    @AppStorage("allowRemote") private var allowRemote = true
     @State private var showDial = false
     @State private var selectedPlayer = ""
     @State private var number = ""
@@ -270,6 +271,7 @@ struct MenuView: View {
                 Toggle("Share clipboard", isOn: $link.shareClipboard).toggleStyle(.switch).controlSize(.small)
                     .help("Send text you copy on the Mac to the phone. Password-manager copies and files are never sent.")
             }
+            Toggle("Let the phone's widget lock, sleep and ring this Mac", isOn: $allowRemote).toggleStyle(.switch).controlSize(.mini).frame(maxWidth: .infinity, alignment: .leading)
             Toggle("Advanced: Wireless debugging extras (separate phone screen, call audio, phone sound on the Mac)", isOn: Binding(get: { fm.advanced }, set: { fm.setAdvanced($0) }))
                 .toggleStyle(.switch).controlSize(.mini).frame(maxWidth: .infinity, alignment: .leading)
             HStack {

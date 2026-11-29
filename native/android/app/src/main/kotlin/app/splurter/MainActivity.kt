@@ -53,6 +53,9 @@ class MainActivity : ComponentActivity() {
                             if (wirelessDebugging) "Wireless debugging is on. Turn on Advanced in the Mac app, then press Use Mac audio during a call."
                             else "Not needed for anything else. Talk on calls through your Mac. Needs Wireless debugging (Developer options) and Advanced turned on in the Mac app.",
                             featureIcons["calls"]!!, wirelessDebugging, "Open settings") { openDeveloperOptions() },
+                        Feature("Home screen widget", "Lock, sleep, ring and change the volume of your Mac from the home screen", featureIcons["calls"]!!, false, "Add") {
+                            if (!MacWidget.pin(this)) state = "Long-press the home screen, choose Widgets, then Splurter"
+                        },
                         Feature("Text messages", "Send texts from your Mac", featureIcons["sms"]!!, has(Manifest.permission.SEND_SMS)) { ask.launch(arrayOf(Manifest.permission.SEND_SMS)) },
                         Feature("Contacts", "Show names instead of numbers", featureIcons["contacts"]!!, has(Manifest.permission.READ_CONTACTS)) { ask.launch(arrayOf(Manifest.permission.READ_CONTACTS)) },
                     ),
