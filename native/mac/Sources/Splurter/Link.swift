@@ -52,6 +52,7 @@ final class Link: ObservableObject {
     private var token = Link.newToken()
     private var listener: NWListener?
     private var port: UInt16 = 0
+    private var pings = 0
     private var cur: Conn?
     private var trusted: Set<String>
     private var lastChange = NSPasteboard.general.changeCount
@@ -72,7 +73,7 @@ final class Link: ObservableObject {
         }
         l.start(queue: q); listener = l
         Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.pollPasteboard() }
-        Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in self?.q.async { self?.send(["t": "ping"]) } }
+        Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in self?.q.async { self?.send(["t": "ping"]); self?.pings += 1; if (self?.pings ?? 0) % 3 == 0 { self?.send(MacControl.status()) } } }
     }
 
     func sendMessage(_ o: [String: Any]) { q.async { self.send(o) } }
@@ -219,6 +220,8 @@ final class Link: ObservableObject {
                 self.connectedName = name
             }
             send(["t": "hello", "name": Host.current().localizedName ?? "Mac"])
+            q.async { self.send(MacControl.status()) }
+        case "mac_cmd": MacControl.handle(m) { self.q.async { self.send(MacControl.status()) } }
         case "clip":
             guard shareClipboard, let text = m["text"] as? String else { return }
             DispatchQueue.main.async {

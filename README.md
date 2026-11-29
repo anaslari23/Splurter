@@ -20,6 +20,7 @@ directly over your Wi-Fi, end-to-end encrypted. No account and no cloud.</p>
 | **Texts** | Send an SMS from the Mac. Incoming texts arrive as notifications. | ✅ |
 | **Files** | Drag files onto the menu-bar popover to send to the phone. Share from the phone to send to the Mac. | ✅ |
 | **Phone on your Mac** | Open Mirror and your phone's screen appears in a Mac window shaped like the phone (its corner radius and camera hole). Approve the screen share once on the phone, then click, drag, scroll and type. **No setup and no developer settings:** it uses Android's screen sharing and the Screen control permission. *Advanced* (a switch in the menu-bar popover) adds a separate virtual phone screen so your phone stays free in your hand, with its own home screen, always-on display and lock screen; that one needs Wireless debugging. | ✅ |
+| **Home-screen widget** | A widget for the phone's home screen shows your Mac (name, battery, reachable or not) with Lock, Sleep, volume down and up, Ring (plays a loud sound so you can find it) and play/pause/next buttons. Add it from the app's *Home screen widget* row. A switch in the Mac popover turns the controls off. It can lock and sleep the Mac but never unlock it. | ✅ ⁵ |
 | **Call audio on the Mac** (Advanced) | Talk on a cellular call through the Mac: the caller plays on the Mac and your Mac mic goes into the call. | 🧪 beta ³ |
 | **Phone as webcam** | Use the phone camera as a Mac camera. | ⏳ not built ⁴ |
 
@@ -27,6 +28,7 @@ directly over your Wi-Fi, end-to-end encrypted. No account and no cloud.</p>
 ² Reply was built but is untested against a real chat app. Apps must expose an inline-reply action.
 ³ Works on a real call (Pixel 9a, Android 17) after a one-time Wireless debugging setup, with no extra hardware and no root. Tested on one phone. See [Call audio](#call-audio-beta).
 ⁴ Needs a macOS Camera Extension, which must be signed with an Apple Developer team ID.
+⁵ Tested on an Android 13 emulator (status, volume and ring). Lock, sleep and the media keys have not been pressed on a real Mac yet, and the media keys may need Accessibility permission on the Mac.
 
 ## Screenshots
 

@@ -1,3 +1,4 @@
 <resources>
     <string name="control_desc">Lets your paired Mac tap, swipe and type on this phone while you are sharing your screen with it. Nothing is read or sent otherwise.</string>
+    <string name="widget_desc">Status of your Mac, with lock, sleep, volume and ring buttons.</string>
 </resources>

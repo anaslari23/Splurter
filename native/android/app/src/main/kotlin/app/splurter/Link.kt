@@ -45,7 +45,7 @@ class Link(private val ctx: Context) {
     private val tx = java.util.concurrent.Executors.newSingleThreadExecutor()
     val paired get() = prefs.contains("mac_key")
 
-    private fun set(s: String) { state = s; onState?.invoke(s) }
+    private fun set(s: String) { state = s; onState?.invoke(s); MacWidget.refresh(ctx) }
     private fun b64(s: String) = Base64.decode(s, Base64.NO_WRAP)
     private fun b64(b: ByteArray) = Base64.encodeToString(b, Base64.NO_WRAP)
 
