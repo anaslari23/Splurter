@@ -49,9 +49,9 @@ class MainActivity : ComponentActivity() {
                             Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)?.contains("app.splurter/") == true)
                         { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
                         Feature("Calls", "Answer, decline and dial from your Mac.", featureIcons["calls"]!!, has(*calls)) { ask.launch(calls) },
-                        Feature("Call audio (beta)",
-                            if (wirelessDebugging) "Wireless debugging is on. During a call, press Use Mac audio on your Mac."
-                            else "Talk on calls through your Mac. Needs Wireless debugging: turn it on in Developer options, then finish setup on the Mac.",
+                        Feature("Advanced: call audio on the Mac (optional)",
+                            if (wirelessDebugging) "Wireless debugging is on. Turn on Advanced in the Mac app, then press Use Mac audio during a call."
+                            else "Not needed for anything else. Talk on calls through your Mac. Needs Wireless debugging (Developer options) and Advanced turned on in the Mac app.",
                             featureIcons["calls"]!!, wirelessDebugging, "Open settings") { openDeveloperOptions() },
                         Feature("Text messages", "Send texts from your Mac", featureIcons["sms"]!!, has(Manifest.permission.SEND_SMS)) { ask.launch(arrayOf(Manifest.permission.SEND_SMS)) },
                         Feature("Contacts", "Show names instead of numbers", featureIcons["contacts"]!!, has(Manifest.permission.READ_CONTACTS)) { ask.launch(arrayOf(Manifest.permission.READ_CONTACTS)) },

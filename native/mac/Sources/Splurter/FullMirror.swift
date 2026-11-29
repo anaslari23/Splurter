@@ -14,9 +14,21 @@ final class FullMirror: ObservableObject {
 
     /// own: apps run on a second, virtual screen of the phone shown here, so the phone itself stays free (its real screen is untouched).
     /// mirror: shows what the phone's own screen shows (lock screen, always-on display), and blanks the phone while you use it.
-    enum Mode: String { case own, mirror }
-    @Published var mode = Mode(rawValue: UserDefaults.standard.string(forKey: "phoneMode2") ?? "") ?? .own
-    func setMode(_ m: Mode) { guard m != mode else { return }; mode = m; UserDefaults.standard.set(m.rawValue, forKey: "phoneMode2"); stop(); DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { self.start() } }
+    /// screen: the default, no setup. The phone's app shares its screen over the encrypted link (the user approves on the phone) and Accessibility
+    /// injects the clicks. It needs no Wireless debugging; the two modes above are the "Advanced" extras that do.
+    enum Mode: String { case own, mirror, screen }
+    /// Advanced = the Wireless-debugging modes are allowed. Off by default so nobody is asked for developer settings.
+    @Published var advanced = UserDefaults.standard.bool(forKey: "phoneAdvanced")
+    @Published var mode: Mode = UserDefaults.standard.bool(forKey: "phoneAdvanced") ? (Mode(rawValue: UserDefaults.standard.string(forKey: "phoneMode2") ?? "") ?? .own) : .screen
+    func setMode(_ m: Mode) {
+        guard m != mode else { return }
+        if m != .screen { UserDefaults.standard.set(m.rawValue, forKey: "phoneMode2") }
+        stop(); mode = m; DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { self.start() }
+    }
+    func setAdvanced(_ on: Bool) {
+        advanced = on; UserDefaults.standard.set(on, forKey: "phoneAdvanced")
+        setMode(on ? (Mode(rawValue: UserDefaults.standard.string(forKey: "phoneMode2") ?? "") ?? .own) : .screen)
+    }
     @Published var phase = Phase.idle
     @Published var shape = PhoneShape()
     private let work = DispatchQueue(label: "fullmirror")
@@ -41,6 +53,7 @@ final class FullMirror: ObservableObject {
     private func log(_ s: String) { CallAudio.shared.log("mirror: " + s) }
 
     func start() {
+        if mode == .screen { startScreen(); return }
         guard phase == .idle || phase == .needsUnlock || { if case .failed = phase { return true }; return false }() else { return }
         gen += 1; let g = gen; set(.working("Connecting to your phone…")); Mirror.shared.reset()
         work.async { self.pipeline(g) }
@@ -48,7 +61,51 @@ final class FullMirror: ObservableObject {
 
     func restart() { stop(); DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { self.start() } }
     func shutdownNow() { gen += 1; work.sync { teardown() } }
-    func stop() { gen += 1; work.async { self.teardown() }; set(.idle) }
+    func stop() {
+        if mode == .screen { stopScreen(); return }
+        gen += 1; work.async { self.teardown() }; set(.idle)
+    }
+
+    // MARK: screen mode (no adb)
+
+    private var screenSub: Any?, waitSub: Any?
+    private func startScreen() {
+        guard Link.shared.connectedName != nil else { // wait for the link instead of making the user press Try again
+            set(.working("Waiting for your phone. Open Splurter on it, on the same Wi-Fi."))
+            waitSub = Link.shared.$connectedName.receive(on: DispatchQueue.main).first { $0 != nil }.sink { [weak self] _ in if self?.mode == .screen { self?.startScreen() } }
+            return
+        }
+        Mirror.shared.reset(); set(.working("On your phone, tap the “Your Mac wants to show this screen” notification and choose Start now."))
+        if screenSub == nil { // follows what the phone reports: waiting, live, denied, stopped
+            screenSub = Mirror.shared.$state.receive(on: DispatchQueue.main).sink { [weak self] st in
+                guard let self, self.mode == .screen else { return }
+                switch st {
+                case "live": self.phase = .live
+                case "denied": self.phase = .failed("Screen sharing was declined on the phone.")
+                case "stopped": if self.phase == .live { self.phase = .failed("Screen sharing stopped.") }
+                default: break
+                }
+            }
+        }
+        Link.shared.sendMessage(["t": "mirror_start"])
+    }
+    private func stopScreen() { waitSub = nil; Link.shared.sendMessage(["t": "mirror_stop"]); Mirror.shared.state = "idle"; set(.idle) }
+
+    // Input in screen mode: whole gestures (the phone's Accessibility service injects a tap or a swipe, not a live finger).
+    private var screenDown: (x: Double, y: Double, t: Date)?
+    private func screenTouch(_ action: UInt8, _ x: Double, _ y: Double) {
+        let l = Link.shared
+        switch action {
+        case 0: screenDown = (x, y, Date())
+        case 1:
+            guard let d = screenDown else { return }; screenDown = nil
+            let ms = Int(Date().timeIntervalSince(d.t) * 1000)
+            if hypot((x - d.x) * Double(max(frame.w, 1)), (y - d.y) * Double(max(frame.h, 1))) < 8 || hypot(x - d.x, y - d.y) < 0.01 {
+                l.sendMessage(["t": "tap", "x": x, "y": y, "ms": min(max(ms, 40), 1000)])
+            } else { l.sendMessage(["t": "swipe", "x1": d.x, "y1": d.y, "x2": x, "y2": y, "ms": min(max(ms, 80), 1000)]) }
+        default: break
+        }
+    }
 
     private func pipeline(_ g: Int) {
         let adb = Adb.shared
@@ -254,6 +311,7 @@ final class FullMirror: ObservableObject {
     /// Moves are resampled: the Mac's mouse/trackpad events arrive in uneven bursts, so the finger is eased toward the latest position
     /// on a steady 125 Hz clock. The phone then sees an even stream, which is what makes its scrolling and flings look smooth.
     func touch(_ action: UInt8, _ x: Double, _ y: Double) {
+        if mode == .screen { screenTouch(action, x, y); return }
         guard cfd >= 0, frame.w > 0, frame.h > 0 else { return } // not connected yet: a click then must not count as "using the phone"
         if action == 0, mode == .mirror { wakeIfIdle() }
         ctl.async {
@@ -290,16 +348,24 @@ final class FullMirror: ObservableObject {
     }
 
     func scroll(_ x: Double, _ y: Double, dy: Double) {
+        if mode == .screen { let d = min(max(dy / 16 * 0.3, -0.4), 0.4); Link.shared.sendMessage(["t": "swipe", "x1": x, "y1": y, "x2": x, "y2": min(max(y + d, 0), 1), "ms": 120]); return }
         let px = Int(x * Double(frame.w - 1)), py = Int(y * Double(frame.h - 1))
         let amount = Int(max(-1, min(1, dy / 16)) * 32767)
         send(Self.pack([[3], Self.be(px, 4), Self.be(py, 4), Self.be(frame.w, 2), Self.be(frame.h, 2), Self.be(0, 2), Self.be(amount, 2), Self.be(0, 4)]))
     }
 
     func key(_ code: Int) {
+        if mode == .screen {
+            let k = [Self.back: "back", Self.home: "home", Self.recents: "recents", Self.enter: "enter", Self.del: "del"][code]
+            if let k { Link.shared.sendMessage(["t": "key", "k": k]) }
+            return
+        }
         for action: UInt8 in [0, 1] { send(Self.pack([[0, action], Self.be(code, 4), Self.be(0, 4), Self.be(0, 4)])) }
         lastInput = Date()
     }
-    func text(_ s: String) { let b = Array(s.utf8); send(Self.pack([[1], Self.be(b.count, 4), b])); lastInput = Date() }
+    func text(_ s: String) {
+        if mode == .screen { Link.shared.sendMessage(["t": "text", "s": s]); return }
+        let b = Array(s.utf8); send(Self.pack([[1], Self.be(b.count, 4), b])); lastInput = Date() }
     static let home = 3, back = 4, recents = 187, power = 26, wakeup = 224, enter = 66, del = 67
 
     func back() { log("back"); key(Self.back) }
@@ -345,12 +411,15 @@ struct FullMirrorView: View {
                 } else {
                     bar("circle", "Home") { m.key(FullMirror.home) }
                     bar("square.on.square", "Recent apps") { m.key(FullMirror.recents) }
-                    bar("sun.max", "Wake") { m.key(FullMirror.wakeup) }
-                    bar("power", "Lock / sleep") { m.key(FullMirror.power) }
+                    if m.mode == .mirror {
+                        bar("sun.max", "Wake") { m.key(FullMirror.wakeup) }
+                        bar("power", "Lock / sleep") { m.key(FullMirror.power) }
+                    }
                 }
             }
             .contextMenu { // rarely needed, so out of the way of the navigation buttons
-                Button(m.mode == .own ? "Show the phone's own screen instead" : "Use the phone's apps on this Mac") { m.setMode(m.mode == .own ? .mirror : .own) }
+                Toggle("Advanced: use Wireless debugging for a separate phone screen", isOn: Binding(get: { m.advanced }, set: { m.setAdvanced($0) }))
+                if m.advanced { Button(m.mode == .own ? "Show the phone's own screen instead" : "Use the phone's apps on this Mac") { m.setMode(m.mode == .own ? .mirror : .own) } }
                 if m.mode == .own {
                     Toggle("Sleep after a minute of no use", isOn: $lock.idleEnabled)
                     Toggle("Unlock with Touch ID or password", isOn: $lock.needsAuth)
