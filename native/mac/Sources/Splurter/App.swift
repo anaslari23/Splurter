@@ -104,7 +104,16 @@ struct MenuView: View {
                 .frame(width: 48, height: 48)
                 .background(connected ? M3.primaryContainer : M3.containerHigh, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
-                Text(phoneName).font(.system(size: 18, weight: .bold, design: .rounded)).foregroundStyle(M3.text).lineLimit(1)
+                HStack(spacing: 8) {
+                    Text(phoneName).font(.system(size: 18, weight: .bold, design: .rounded)).foregroundStyle(M3.text).lineLimit(1)
+                    if connected, link.status.battery >= 0 { // the phone's battery
+                        HStack(spacing: 3) {
+                            Image(systemName: link.status.charging ? "bolt.fill" : link.status.battery < 20 ? "battery.25percent" : "battery.75percent").font(.system(size: 10, weight: .bold))
+                            Text("\(link.status.battery)%").font(.system(size: 11, weight: .bold, design: .rounded))
+                        }.foregroundStyle(link.status.battery < 20 && !link.status.charging ? M3.danger : M3.onSuccessContainer)
+                        .padding(.horizontal, 7).padding(.vertical, 3).background(M3.successContainer, in: Capsule()).fixedSize()
+                    }
+                }
                 HStack(spacing: 5) {
                     Image(systemName: connected ? "lock.fill" : "dot.radiowaves.left.and.right").font(.system(size: 9, weight: .bold))
                     Text(connected ? "Connected, encrypted" : link.devices.isEmpty ? "Pair your phone to start" : "Looking for your phone…").font(.system(size: 11, weight: .semibold))
@@ -404,17 +413,29 @@ struct WelcomeView: View {
 
 /// The menu-bar window itself has square corners: make it transparent and let the clipped content show through, shadow included.
 struct RoundWindow: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView {
-        let v = NSView()
-        DispatchQueue.main.async {
-            guard let w = v.window else { return }
-            w.isOpaque = false; w.backgroundColor = .clear
-            // the system draws its own small-radius rim on the frame views: give every one of them the same radius and no border
-            var x: NSView? = v
-            while let y = x { y.wantsLayer = true; y.layer?.cornerRadius = 26; y.layer?.cornerCurve = .continuous; y.layer?.masksToBounds = true; y.layer?.borderWidth = 0; y.layer?.backgroundColor = .clear; x = y.superview }
-            w.invalidateShadow()
+    /// The system puts its own rim back whenever the window is resized or shown again (opening Settings changes the height), so this reruns each time.
+    final class V: NSView {
+        private var obs: [NSObjectProtocol] = []
+        override func viewDidMoveToWindow() {
+            obs.forEach(NotificationCenter.default.removeObserver); obs = []
+            guard let w = window else { return }
+            for n in [NSWindow.didResizeNotification, NSWindow.didBecomeKeyNotification, NSWindow.didUpdateNotification] {
+                obs.append(NotificationCenter.default.addObserver(forName: n, object: w, queue: .main) { [weak self] _ in self?.round() })
+            }
+            DispatchQueue.main.async { self.round() }
         }
-        return v
+        func round() {
+            guard let w = window else { return }
+            w.isOpaque = false; w.backgroundColor = .clear
+            var x: NSView? = self
+            while let y = x {
+                y.wantsLayer = true
+                if let l = y.layer, l.cornerRadius != 26 || l.borderWidth != 0 { l.cornerRadius = 26; l.cornerCurve = .continuous; l.masksToBounds = true; l.borderWidth = 0; l.backgroundColor = .clear; w.invalidateShadow() }
+                x = y.superview
+            }
+        }
+        deinit { obs.forEach(NotificationCenter.default.removeObserver) }
     }
-    func updateNSView(_ v: NSView, context: Context) { DispatchQueue.main.async { v.window?.invalidateShadow() } }
+    func makeNSView(context: Context) -> NSView { V() }
+    func updateNSView(_ v: NSView, context: Context) { (v as? V)?.round() }
 }
