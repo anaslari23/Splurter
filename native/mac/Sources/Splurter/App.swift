@@ -57,8 +57,27 @@ struct MenuView: View {
     private var connected: Bool { link.connectedName != nil }
     private var phoneName: String { link.connectedName ?? link.devices.first?.name ?? "No phone paired" }
 
+    /// The popover is as tall as its content, but never taller than the screen: if the content is taller (a call card and the dial form
+    /// together, say) it scrolls. The content's height is measured because a ScrollView or ViewThatFits would take all the height offered.
+    private var maxHeight: CGFloat { (NSScreen.main?.visibleFrame.height ?? 800) - 70 }
+    @State private var contentH: CGFloat = 480
+
     var body: some View {
-        VStack(spacing: 12) {
+        let page = Group { if showSettings { settingsPage } else { mainPage } }.padding(14).frame(width: 372)
+        return ScrollView { page.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentH = $0 } }
+            .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
+            .frame(width: 372, height: min(contentH, maxHeight))
+            .background(M3.surface)
+            .animation(.spring(response: 0.35, dampingFraction: 0.85), value: showSettings)
+            .animation(.spring(response: 0.35, dampingFraction: 0.85), value: showDial)
+            .onDrop(of: [.fileURL], isTargeted: nil) { providers in // drop files anywhere on the popover to send
+                for p in providers { _ = p.loadObject(ofClass: URL.self) { u, _ in if let u { link.sendFile(u) } } }
+                return true
+            }
+    }
+
+    private var mainPage: some View {
+        VStack(spacing: 10) {
             header
             if link.devices.isEmpty {
                 emptyState
@@ -70,15 +89,7 @@ struct MenuView: View {
                 if let t = link.transfer { Label(t, systemImage: "arrow.up.arrow.down.circle").font(.caption).foregroundStyle(M3.text3) }
                 activity
             }
-            settings
-        }
-        .padding(14).frame(width: 372)
-        .background(M3.surface)
-        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: showSettings)
-        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: showDial)
-        .onDrop(of: [.fileURL], isTargeted: nil) { providers in // drop files anywhere on the popover to send
-            for p in providers { _ = p.loadObject(ofClass: URL.self) { u, _ in if let u { link.sendFile(u) } } }
-            return true
+            bottomBar
         }
     }
 
@@ -88,10 +99,10 @@ struct MenuView: View {
         HStack(spacing: 14) {
             Image(systemName: "iphone.gen3").font(.system(size: 22, weight: .medium))
                 .foregroundStyle(connected ? M3.onPrimaryContainer : M3.text3)
-                .frame(width: 54, height: 54)
-                .background(connected ? M3.primaryContainer : M3.containerHigh, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            VStack(alignment: .leading, spacing: 5) {
-                Text(phoneName).font(.system(size: 19, weight: .bold, design: .rounded)).foregroundStyle(M3.text).lineLimit(1)
+                .frame(width: 48, height: 48)
+                .background(connected ? M3.primaryContainer : M3.containerHigh, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(phoneName).font(.system(size: 18, weight: .bold, design: .rounded)).foregroundStyle(M3.text).lineLimit(1)
                 HStack(spacing: 5) {
                     Image(systemName: connected ? "lock.fill" : "dot.radiowaves.left.and.right").font(.system(size: 9, weight: .bold))
                     Text(connected ? "Connected, encrypted" : link.devices.isEmpty ? "Pair your phone to start" : "Looking for your phone…").font(.system(size: 11, weight: .semibold))
@@ -131,25 +142,26 @@ struct MenuView: View {
     private var mediaCard: some View {
         let list = link.players
         let m = list.first { $0.id == selectedPlayer } ?? list.first
-        return VStack(spacing: 14) {
+        return VStack(spacing: 10) {
             if let m {
-                HStack(spacing: 14) {
+                HStack(spacing: 12) {
                     Group {
                         if let a = m.art { Image(nsImage: a).resizable().scaledToFill() }
-                        else { Image(systemName: "music.note").font(.system(size: 22)).foregroundStyle(M3.text3) }
-                    }.frame(width: 68, height: 68).background(M3.containerHigh).clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        else { Image(systemName: "music.note").font(.system(size: 20)).foregroundStyle(M3.text3) }
+                    }.frame(width: 56, height: 56).background(M3.containerHigh).clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(m.title.isEmpty ? "Unknown" : m.title).font(.system(size: 17, weight: .bold, design: .rounded)).foregroundStyle(M3.text).lineLimit(1)
-                        Text(m.artist).font(.system(size: 13)).foregroundStyle(M3.text2).lineLimit(1)
-                        Text(m.app).font(.system(size: 10, weight: .semibold)).foregroundStyle(M3.onSecondaryContainer).lineLimit(1)
-                            .padding(.horizontal, 8).padding(.vertical, 3).background(M3.secondaryContainer, in: Capsule()).padding(.top, 2)
+                        Text(m.title.isEmpty ? "Unknown" : m.title).font(.system(size: 16, weight: .bold, design: .rounded)).foregroundStyle(M3.text).lineLimit(1)
+                        HStack(spacing: 6) {
+                            Text(m.artist).font(.system(size: 12)).foregroundStyle(M3.text2).lineLimit(1)
+                            Text(m.app).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(M3.onSecondaryContainer).lineLimit(1)
+                                .padding(.horizontal, 7).padding(.vertical, 2.5).background(M3.secondaryContainer, in: Capsule())
+                        }
                     }
                     Spacer(minLength: 0)
                     if list.count > 1, let i = list.firstIndex(where: { $0.id == m.id }) { // switch between players like Android's media output
-                        VStack(spacing: 4) {
-                            IconButton(icon: "chevron.up", size: 26) { selectedPlayer = list[(i + list.count - 1) % list.count].id }
-                            Text("\(i + 1)/\(list.count)").font(.system(size: 10, weight: .semibold, design: .rounded)).foregroundStyle(M3.text3).monospacedDigit()
-                            IconButton(icon: "chevron.down", size: 26) { selectedPlayer = list[(i + 1) % list.count].id }
+                        HStack(spacing: 4) {
+                            IconButton(icon: "chevron.left", size: 24) { selectedPlayer = list[(i + list.count - 1) % list.count].id }
+                            IconButton(icon: "chevron.right", size: 24) { selectedPlayer = list[(i + 1) % list.count].id }
                         }
                     }
                 }
@@ -157,28 +169,26 @@ struct MenuView: View {
                     link.mediaCmd("seek", pkg: m.id, pos: t)
                     if let i = link.players.firstIndex(where: { $0.id == m.id }) { link.players[i].pos = t; link.players[i].stamp = Date() } // optimistic
                 } }
-                HStack(spacing: 14) {
-                    IconButton(icon: "backward.fill", size: 48) { link.mediaCmd("prev", pkg: m.id) }
+                HStack(spacing: 8) {
+                    IconButton(icon: "backward.fill", size: 40) { link.mediaCmd("prev", pkg: m.id) }
                     Button { link.mediaCmd(m.playing ? "pause" : "play", pkg: m.id) } label: {
-                        Image(systemName: m.playing ? "pause.fill" : "play.fill").font(.system(size: 24, weight: .bold)).foregroundStyle(M3.onPrimary)
-                            .frame(width: 84, height: 64)
-                            .background(M3.primary, in: RoundedRectangle(cornerRadius: m.playing ? 22 : 32, style: .continuous)) // squarer while playing, rounder when paused
+                        Image(systemName: m.playing ? "pause.fill" : "play.fill").font(.system(size: 20, weight: .bold)).foregroundStyle(M3.onPrimary)
+                            .frame(width: 64, height: 48)
+                            .background(M3.primary, in: RoundedRectangle(cornerRadius: m.playing ? 16 : 24, style: .continuous)) // squarer while playing, rounder when paused
                     }.buttonStyle(PressStyle()).animation(.spring(response: 0.35, dampingFraction: 0.6), value: m.playing)
-                    IconButton(icon: "forward.fill", size: 48) { link.mediaCmd("next", pkg: m.id) }
-                }.frame(maxWidth: .infinity)
-            }
-            HStack(spacing: 10) {
-                if fm.advanced {
-                    IconButton(icon: audioOut.state == .mac ? "laptopcomputer" : "iphone.gen3", size: 36, fill: audioOut.state == .mac ? M3.primaryContainer : M3.containerHigh,
-                               ink: audioOut.state == .mac ? M3.onPrimaryContainer : M3.text) { audioOut.toggle() } // where the phone's sound plays: the phone (default) or this Mac
-                        .help(audioOut.state == .mac ? "Playing on this Mac. Click to play on the phone again." : "Playing on the phone. Click to play its sound on this Mac.")
+                    IconButton(icon: "forward.fill", size: 40) { link.mediaCmd("next", pkg: m.id) }
+                    if fm.advanced {
+                        IconButton(icon: audioOut.state == .mac ? "laptopcomputer" : "iphone.gen3", size: 36, fill: audioOut.state == .mac ? M3.primaryContainer : M3.containerHigh,
+                                   ink: audioOut.state == .mac ? M3.onPrimaryContainer : M3.text) { audioOut.toggle() } // where the phone's sound plays: the phone (default) or this Mac
+                            .help(audioOut.state == .mac ? "Playing on this Mac. Click to play on the phone again." : "Playing on the phone. Click to play its sound on this Mac.")
+                    }
+                    PillSlider(value: Binding(get: { link.volume }, set: { link.setVolume($0) }), icon: link.volume == 0 ? "speaker.slash.fill" : link.volume < 0.5 ? "speaker.wave.1.fill" : "speaker.wave.3.fill")
                 }
-                PillSlider(value: Binding(get: { link.volume }, set: { link.setVolume($0) }), icon: link.volume == 0 ? "speaker.slash.fill" : link.volume < 0.5 ? "speaker.wave.1.fill" : "speaker.wave.3.fill")
             }
             if case .failed(let e) = audioOut.state { Text(e).font(.caption2).foregroundStyle(M3.danger).frame(maxWidth: .infinity, alignment: .leading) }
             if audioOut.state == .starting { Text("Starting…").font(.caption2).foregroundStyle(M3.text3).frame(maxWidth: .infinity, alignment: .leading) }
         }
-        .padding(16).background(M3.container, in: RoundedRectangle(cornerRadius: M3.radius, style: .continuous))
+        .padding(14).background(M3.container, in: RoundedRectangle(cornerRadius: M3.radius, style: .continuous))
     }
 
     // MARK: call
@@ -244,22 +254,18 @@ struct MenuView: View {
     // MARK: actions
 
     private var actions: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 10) {
-                M3Tile(icon: "rectangle.on.rectangle", label: "Mirror", enabled: connected, fill: M3.primary, ink: M3.onPrimary,
-                       chip: M3.onPrimary.opacity(0.2), chipInk: M3.onPrimary, radius: 32) { openWindow(id: "phone"); NSApp.activate(ignoringOtherApps: true) }
-                M3Tile(icon: "doc.badge.plus", label: "Send file", enabled: connected, fill: M3.secondaryContainer, ink: M3.onSecondaryContainer,
-                       chip: M3.onSecondaryContainer.opacity(0.12), chipInk: M3.onSecondaryContainer, radius: 22) {
-                    let p = NSOpenPanel(); p.canChooseFiles = true; p.allowsMultipleSelection = true
-                    if p.runModal() == .OK { p.urls.forEach(link.sendFile) }
-                }
+        let dialInk = showDial ? M3.onPrimaryContainer : M3.onTertiaryContainer
+        return HStack(spacing: 8) {
+            M3MiniTile(icon: "rectangle.on.rectangle", label: "Mirror", enabled: connected, fill: M3.primary, ink: M3.onPrimary,
+                       chip: M3.onPrimary.opacity(0.2), chipInk: M3.onPrimary, radius: 28) { openWindow(id: "phone"); NSApp.activate(ignoringOtherApps: true) }
+            M3MiniTile(icon: "doc.badge.plus", label: "Send file", enabled: connected, fill: M3.secondaryContainer, ink: M3.onSecondaryContainer,
+                       chip: M3.onSecondaryContainer.opacity(0.12), chipInk: M3.onSecondaryContainer) {
+                let p = NSOpenPanel(); p.canChooseFiles = true; p.allowsMultipleSelection = true
+                if p.runModal() == .OK { p.urls.forEach(link.sendFile) }
             }
-            HStack(spacing: 10) {
-                M3Tile(icon: "phone.arrow.up.right", label: "Call or text", enabled: connected, fill: showDial ? M3.primaryContainer : M3.tertiaryContainer,
-                       ink: showDial ? M3.onPrimaryContainer : M3.onTertiaryContainer, chip: (showDial ? M3.onPrimaryContainer : M3.onTertiaryContainer).opacity(0.12),
-                       chipInk: showDial ? M3.onPrimaryContainer : M3.onTertiaryContainer, radius: 22) { showDial.toggle() }
-                M3Tile(icon: "qrcode", label: "Pair", enabled: true, radius: 32) { openPairing() }
-            }
+            M3MiniTile(icon: "phone.arrow.up.right", label: "Call/text", enabled: connected, fill: showDial ? M3.primaryContainer : M3.tertiaryContainer, ink: dialInk,
+                       chip: dialInk.opacity(0.12), chipInk: dialInk) { showDial.toggle() }
+            M3MiniTile(icon: "qrcode", label: "Pair", enabled: true, radius: 28) { openPairing() }
         }
     }
 
@@ -285,63 +291,65 @@ struct MenuView: View {
     // MARK: recent
 
     private var activity: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Recent").font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(M3.text2).padding(.leading, 6)
-            VStack(spacing: 0) {
-                if link.activity.isEmpty {
-                    Text("Copy something, share a file or get a notification. It shows up here.").font(.system(size: 13)).foregroundStyle(M3.text3)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(16)
-                }
-                ForEach(Array(link.activity.suffix(5).reversed())) { e in
-                    HStack(spacing: 10) {
-                        Image(systemName: e.icon).font(.system(size: 12, weight: .semibold)).foregroundStyle(M3.onSecondaryContainer)
-                            .frame(width: 30, height: 30).background(M3.secondaryContainer, in: Circle())
-                        Text(e.text).font(.system(size: 13)).foregroundStyle(M3.text).lineLimit(1)
-                        Spacer(minLength: 6)
-                        Text(e.time, style: .time).font(.system(size: 11)).foregroundStyle(M3.text3)
-                    }.padding(.horizontal, 14).padding(.vertical, 8)
-                }
-            }.background(M3.container, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        }
+        VStack(spacing: 0) {
+            if link.activity.isEmpty {
+                HStack(spacing: 10) {
+                    Image(systemName: "clock").font(.system(size: 12, weight: .semibold)).foregroundStyle(M3.text3).frame(width: 30)
+                    Text("Copy something, share a file or get a notification. It shows up here.").font(.system(size: 12)).foregroundStyle(M3.text3).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }.padding(.horizontal, 14).padding(.vertical, 12)
+            }
+            ForEach(Array(link.activity.suffix(3).reversed())) { e in
+                HStack(spacing: 10) {
+                    Image(systemName: e.icon).font(.system(size: 12, weight: .semibold)).foregroundStyle(M3.onSecondaryContainer)
+                        .frame(width: 28, height: 28).background(M3.secondaryContainer, in: Circle())
+                    Text(e.text).font(.system(size: 13)).foregroundStyle(M3.text).lineLimit(1)
+                    Spacer(minLength: 6)
+                    Text(e.time, style: .time).font(.system(size: 11)).foregroundStyle(M3.text3)
+                }.padding(.horizontal, 14).padding(.vertical, 6)
+            }
+        }.padding(.vertical, link.activity.isEmpty ? 0 : 4).background(M3.container, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
     // MARK: settings
 
-    private var settings: some View {
-        VStack(spacing: 10) {
-            VStack(spacing: 0) {
-                Button { showSettings.toggle() } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: "slider.horizontal.3").font(.system(size: 12, weight: .semibold)).foregroundStyle(M3.text)
-                            .frame(width: 30, height: 30).background(M3.containerHigh, in: Circle())
-                        Text("Settings").font(.system(size: 14, weight: .semibold, design: .rounded)).foregroundStyle(M3.text)
-                        Spacer()
-                        Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold)).foregroundStyle(M3.text3).rotationEffect(.degrees(showSettings ? 180 : 0))
-                    }.padding(.horizontal, 14).padding(.vertical, 11).contentShape(Rectangle())
-                }.buttonStyle(.plain)
-                if showSettings {
-                    VStack(spacing: 14) {
-                        SettingRow(title: "Open at login", detail: "Start Splurter when you sign in.", isOn: Binding(
-                            get: { SMAppService.mainApp.status == .enabled },
-                            set: { on in try? (on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()) }))
-                        SettingRow(title: "Share clipboard", detail: "Text you copy here goes to the phone. Password-manager copies and files never do.", isOn: $link.shareClipboard)
-                        SettingRow(title: "Phone widget controls", detail: "Lets the phone's widget lock, sleep and ring this Mac.", isOn: $allowRemote)
-                        SettingRow(title: "Advanced", detail: "Separate phone screen, call audio and phone sound on this Mac. Needs Wireless debugging.",
-                                   isOn: Binding(get: { fm.advanced }, set: { fm.setAdvanced($0) }))
-                        if fm.advanced {
-                            Button { openWindow(id: "callaudio"); NSApp.activate(ignoringOtherApps: true) } label: {
-                                Text("Call audio setup…").font(.system(size: 12, weight: .semibold)).foregroundStyle(M3.primary)
-                            }.buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }.padding(.horizontal, 16).padding(.bottom, 16).padding(.top, 4)
-                }
-            }.background(M3.container, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            HStack {
+    private var bottomBar: some View {
+        HStack {
+            Button { showSettings = true } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "slider.horizontal.3").font(.system(size: 12, weight: .semibold))
+                    Text("Settings").font(.system(size: 13, weight: .semibold, design: .rounded))
+                }.foregroundStyle(M3.text).padding(.horizontal, 14).padding(.vertical, 8).background(M3.container, in: Capsule())
+            }.buttonStyle(PressStyle())
+            Spacer()
+            Button { NSApp.terminate(nil) } label: {
+                Text("Quit").font(.system(size: 13, weight: .semibold)).foregroundStyle(M3.text2).padding(.horizontal, 16).padding(.vertical, 8).background(M3.containerHigh, in: Capsule())
+            }.buttonStyle(PressStyle())
+        }
+    }
+
+    /// Settings replace the main page (with a back button) instead of growing it, so the popover never gets taller than the main page.
+    private var settingsPage: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 10) {
+                IconButton(icon: "chevron.left", size: 36) { showSettings = false }
+                Text("Settings").font(.system(size: 18, weight: .bold, design: .rounded)).foregroundStyle(M3.text)
                 Spacer()
-                Button { NSApp.terminate(nil) } label: {
-                    Text("Quit").font(.system(size: 12, weight: .semibold)).foregroundStyle(M3.text2).padding(.horizontal, 16).padding(.vertical, 7).background(M3.containerHigh, in: Capsule())
-                }.buttonStyle(PressStyle())
             }
+            VStack(spacing: 16) {
+                SettingRow(title: "Open at login", detail: "Start Splurter when you sign in.", isOn: Binding(
+                    get: { SMAppService.mainApp.status == .enabled },
+                    set: { on in try? (on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()) }))
+                SettingRow(title: "Share clipboard", detail: "Text you copy here goes to the phone. Password-manager copies and files never do.", isOn: $link.shareClipboard)
+                SettingRow(title: "Phone widget controls", detail: "Lets the phone's widget lock, sleep and ring this Mac.", isOn: $allowRemote)
+                SettingRow(title: "Advanced", detail: "Separate phone screen, call audio and phone sound on this Mac. Needs Wireless debugging.",
+                           isOn: Binding(get: { fm.advanced }, set: { fm.setAdvanced($0) }))
+                if fm.advanced {
+                    Button { openWindow(id: "callaudio"); NSApp.activate(ignoringOtherApps: true) } label: {
+                        Text("Call audio setup…").font(.system(size: 12, weight: .semibold)).foregroundStyle(M3.primary)
+                    }.buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }.padding(16).background(M3.container, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
     }
 

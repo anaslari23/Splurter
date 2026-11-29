@@ -153,3 +153,21 @@ struct SettingRow: View {
         }
     }
 }
+
+/// Compact action: a round icon chip over a short label, centred, in a rounded tile. Four fit in one row.
+struct M3MiniTile: View {
+    let icon: String, label: String, enabled: Bool
+    var fill: Color = M3.container, ink: Color = M3.text, chip: Color = M3.containerHigh, chipInk: Color = M3.text
+    var radius: CGFloat = 24
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 7) {
+                Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundStyle(chipInk).frame(width: 36, height: 36).background(chip, in: Circle())
+                Text(label).font(.system(size: 11.5, weight: .semibold, design: .rounded)).foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.85)
+            }
+            .padding(.vertical, 11).frame(maxWidth: .infinity)
+            .background(fill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+        }.buttonStyle(PressStyle()).disabled(!enabled).opacity(enabled ? 1 : 0.45)
+    }
+}
