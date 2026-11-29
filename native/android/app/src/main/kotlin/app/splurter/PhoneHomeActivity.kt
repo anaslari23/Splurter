@@ -129,6 +129,7 @@ class PhoneHomeActivity : ComponentActivity() {
             // Short or wide screens (a foldable's inner display, a tablet) have no room for a big clock above the grid: put it beside the
             // search bar, and use more columns the wider the screen is.
             val compact = maxHeight < 560.dp
+            val tiny = maxHeight < 420.dp // no room for a dock as well as a usable grid
             val columns = if (maxWidth > 600.dp) (maxWidth / 96.dp).toInt().coerceIn(look.columns, 10) else look.columns
             val search = @Composable {
                 TextField(query, { query = it }, placeholder = { Text("Search apps") }, singleLine = true, shape = RoundedCornerShape(28.dp),
@@ -145,13 +146,13 @@ class PhoneHomeActivity : ComponentActivity() {
                 }
             }
             Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 14.dp)) {
-                Spacer(Modifier.height(if (compact) 28.dp else 40.dp)) // room for the Mac window's status bar, which Android doesn't draw on this screen
+                Spacer(Modifier.height(if (compact) 22.dp else 40.dp)) // room for the Mac window's status bar, which Android doesn't draw on this screen
                 if (compact) Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) { clock(); search() }
                 else { clock(); if (!look.searchAtBottom) { search(); Spacer(Modifier.height(10.dp)) } }
                 LazyVerticalGrid(GridCells.Fixed(columns), Modifier.weight(1f).heightIn(min = 120.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 16.dp)) {
-                    items(shown, key = { it.pkg + it.cls }) { AppCell(it, look) }
+                    items(shown, key = { it.pkg + it.cls }) { AppCell(it, look, if (compact) 44 else look.iconDp) }
                 }
-                if (dock.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(vertical = if (compact) 4.dp else 10.dp).clip(RoundedCornerShape(32.dp)).background(Color(0x2EFFFFFF)).padding(vertical = if (compact) 6.dp else 12.dp),
+                if (dock.isNotEmpty() && !tiny) Row(Modifier.fillMaxWidth().padding(vertical = if (compact) 4.dp else 10.dp).clip(RoundedCornerShape(32.dp)).background(Color(0x2EFFFFFF)).padding(vertical = if (compact) 6.dp else 12.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly) { dock.forEach { Icon(it) } }
                 if (!compact && look.searchAtBottom) { search(); Spacer(Modifier.height(8.dp)) }
             }
@@ -161,8 +162,8 @@ class PhoneHomeActivity : ComponentActivity() {
     @Composable private fun Icon(i: Item) = Image(i.icon, i.label, Modifier.size(56.dp).clickable { launch(i) })
 
     @Composable
-    private fun AppCell(i: Item, look: Look) = Column(Modifier.clickable { launch(i) }.padding(2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Image(i.icon, i.label, Modifier.size(look.iconDp.dp).shadow(6.dp, if (look.squircle) RoundedCornerShape(30) else androidx.compose.foundation.shape.CircleShape))
+    private fun AppCell(i: Item, look: Look, size: Int) = Column(Modifier.clickable { launch(i) }.padding(2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Image(i.icon, i.label, Modifier.size(size.dp).shadow(6.dp, if (look.squircle) RoundedCornerShape(30) else androidx.compose.foundation.shape.CircleShape))
         Spacer(Modifier.height(4.dp))
         Text(i.label, color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

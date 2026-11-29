@@ -11,16 +11,10 @@ import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.nio.ByteBuffer
-import java.security.KeyFactory
-import java.security.KeyPair
-import java.security.KeyPairGenerator
 import java.security.MessageDigest
-import java.security.spec.PKCS8EncodedKeySpec
-import java.security.spec.X509EncodedKeySpec
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
-import javax.crypto.KeyAgreement
 import javax.crypto.Mac
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -55,15 +49,15 @@ class Link(private val ctx: Context) {
     private fun b64(s: String) = Base64.decode(s, Base64.NO_WRAP)
     private fun b64(b: ByteArray) = Base64.encodeToString(b, Base64.NO_WRAP)
 
-    private val me: KeyPair by lazy {
-        val kf = KeyFactory.getInstance("X25519")
+    private class Kp(val priv: ByteArray, val pub: ByteArray)
+    private fun newKp() = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }.let { Kp(it, X25519.mul(it, X25519.BASE)) }
+    // Android's own X25519 only exists on recent releases (missing on 11–14), so the curve is done here. Old installs stored X.509/PKCS#8 wrappers: the raw key is the last 32 bytes.
+    private val me: Kp by lazy {
         val priv = prefs.getString("sk_priv", null); val pub = prefs.getString("sk_pub", null)
-        if (priv != null && pub != null) KeyPair(kf.generatePublic(X509EncodedKeySpec(b64(pub))), kf.generatePrivate(PKCS8EncodedKeySpec(b64(priv))))
-        else KeyPairGenerator.getInstance("X25519").generateKeyPair().also {
-            prefs.edit().putString("sk_priv", b64(it.private.encoded)).putString("sk_pub", b64(it.public.encoded)).apply()
-        }
+        if (priv != null && pub != null) Kp(b64(priv).takeLast(32).toByteArray(), b64(pub).takeLast(32).toByteArray())
+        else newKp().also { prefs.edit().putString("sk_priv", b64(it.priv)).putString("sk_pub", b64(it.pub)).apply() }
     }
-    private fun raw(k: KeyPair) = k.public.encoded.takeLast(32).toByteArray() // X.509 wrapper = fixed 12-byte prefix
+    private fun raw(k: Kp) = k.pub
 
     fun start() { if (running) return; running = true; Thread(::loop, "link").start() }
 
@@ -120,7 +114,7 @@ class Link(private val ctx: Context) {
         s.connect(InetSocketAddress(host, port), 5000); s.keepAlive = true; s.soTimeout = 35_000 // Mac pings every 10s
         val inp = DataInputStream(s.getInputStream()); val dos = DataOutputStream(s.getOutputStream())
         val token = pendingToken
-        val eph = KeyPairGenerator.getInstance("X25519").generateKeyPair()
+        val eph = newKp()
         dos.write(raw(eph) + byteArrayOf(if (token != null) 0 else 1) + raw(me)); dos.flush()
         val macEph = ByteArray(32).also { inp.readFully(it) }
 
@@ -181,11 +175,7 @@ class Link(private val ctx: Context) {
         }
     }
 
-    private fun dh(mine: KeyPair, peerRaw: ByteArray): ByteArray {
-        val prefix = byteArrayOf(0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x03, 0x21, 0x00)
-        val pub = KeyFactory.getInstance("X25519").generatePublic(X509EncodedKeySpec(prefix + peerRaw))
-        return KeyAgreement.getInstance("X25519").run { init(mine.private); doPhase(pub, true); generateSecret() }
-    }
+    private fun dh(mine: Kp, peerRaw: ByteArray) = X25519.mul(mine.priv, peerRaw)
 
     private fun hmac(key: ByteArray, d: ByteArray) =
         Mac.getInstance("HmacSHA256").run { init(SecretKeySpec(key, "HmacSHA256")); doFinal(d) }
