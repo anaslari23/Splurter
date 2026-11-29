@@ -23,6 +23,16 @@ struct PhoneShape {
         return s
     }
 
+    /// The outline the phone app itself reports (no adb): physical size, corner radii and a flattened cutout path.
+    static func fromPhone(_ d: [String: Any]) -> PhoneShape {
+        var s = PhoneShape()
+        func n(_ k: String) -> Double? { (d[k] as? NSNumber)?.doubleValue }
+        if let w = n("w"), let h = n("h"), w > 0, h > 0 { s.w = w; s.h = h }
+        s.tl = n("tl") ?? 0; s.tr = n("tr") ?? 0; s.br = n("br") ?? 0; s.bl = n("bl") ?? 0
+        if let c = d["cut"] as? String { s.cutout = svgPath(c) }
+        return s
+    }
+
     /// Android's cutout spec: an SVG path, optionally followed by `@dp` (units are dp, not pixels) and an anchor
     /// (`@left` is the default; `@right` / `@bottom` measure from that edge).
     static func cutoutPath(_ spec: String, width: Double, height: Double, dpi: Double) -> Path? {

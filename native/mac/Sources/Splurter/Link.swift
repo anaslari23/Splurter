@@ -255,6 +255,7 @@ final class Link: ObservableObject {
         case "sms_sent": DispatchQueue.main.async { self.log("message.fill", "Text sent to \(m["to"] ?? "?")") }
         case "mirror_info":
             if let w = m["w"] as? Double, let h = m["h"] as? Double, h > 0 { DispatchQueue.main.async { Mirror.shared.aspect = w / h } }
+            if let sh = m["shape"] as? [String: Any] { DispatchQueue.main.async { if FullMirror.shared.mode == .screen { FullMirror.shared.shape = PhoneShape.fromPhone(sh) } } }
         case "mirror_state": DispatchQueue.main.async { Mirror.shared.state = m["state"] as? String ?? "idle" }
         case "file", "file_end": receive(m, t)
         case "app_icon":

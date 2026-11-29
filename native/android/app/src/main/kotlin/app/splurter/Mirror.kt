@@ -15,7 +15,9 @@ import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.Bundle
+import android.view.RoundedCorner
 import org.json.JSONObject
 
 /**
@@ -84,7 +86,7 @@ class MirrorService : Service() {
         val dpi = resources.displayMetrics.densityDpi
         val vd = mp.createVirtualDisplay("splurter", w, h, dpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null)!!
 
-        App.link.send(JSONObject().put("t", "mirror_info").put("w", w).put("h", h))
+        App.link.send(JSONObject().put("t", "mirror_info").put("w", w).put("h", h).put("shape", shape(b.width(), b.height())))
         App.link.send(JSONObject().put("t", "mirror_state").put("state", "live"))
         running = true
         Thread {
@@ -111,6 +113,22 @@ class MirrorService : Service() {
             stopSelf()
         }.start()
         return START_NOT_STICKY
+    }
+
+    /** The phone's own outline (corner radii and camera cutout, in physical pixels) so the Mac window can take its shape without adb. */
+    private fun shape(w: Int, h: Int): JSONObject {
+        val o = JSONObject().put("w", w).put("h", h)
+        if (Build.VERSION.SDK_INT < 31) return o
+        val ins = getSystemService(android.view.WindowManager::class.java).currentWindowMetrics.windowInsets
+        fun r(p: Int) = ins.getRoundedCorner(p)?.radius ?: 0
+        o.put("tl", r(RoundedCorner.POSITION_TOP_LEFT)).put("tr", r(RoundedCorner.POSITION_TOP_RIGHT))
+            .put("br", r(RoundedCorner.POSITION_BOTTOM_RIGHT)).put("bl", r(RoundedCorner.POSITION_BOTTOM_LEFT))
+        ins.displayCutout?.cutoutPath?.let { p ->
+            val a = p.approximate(0.5f); val sb = StringBuilder()
+            for (i in 0 until a.size / 3) sb.append(if (i == 0) "M" else " L").append(" ${a[3 * i + 1]},${a[3 * i + 2]}")
+            if (sb.isNotEmpty()) o.put("cut", "$sb Z")
+        }
+        return o
     }
 
     override fun onDestroy() { running = false; if (instance === this) instance = null; super.onDestroy() }

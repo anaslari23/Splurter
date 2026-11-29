@@ -46,6 +46,7 @@ struct MenuView: View {
     @Environment(\.openWindow) private var openWindow
     @ObservedObject private var callAudio = CallAudio.shared
     @ObservedObject private var audioOut = PhoneAudio.shared
+    @ObservedObject private var fm = FullMirror.shared
     @State private var showDial = false
     @State private var selectedPlayer = ""
     @State private var number = ""
@@ -151,9 +152,9 @@ struct MenuView: View {
                 }.buttonStyle(.plain).frame(maxWidth: .infinity)
             }
             HStack(spacing: 8) {
-                Button { audioOut.toggle() } label: { // where the phone's sound plays: the phone (default) or this Mac
+                if fm.advanced { Button { audioOut.toggle() } label: { // where the phone's sound plays: the phone (default) or this Mac
                     Image(systemName: audioOut.state == .mac ? "laptopcomputer" : "iphone.gen3")
-                }.buttonStyle(.plain).help(audioOut.state == .mac ? "Playing on this Mac. Click to play on the phone again." : "Playing on the phone. Click to play its sound on this Mac.")
+                }.buttonStyle(.plain).help(audioOut.state == .mac ? "Playing on this Mac. Click to play on the phone again." : "Playing on the phone. Click to play its sound on this Mac.") }
                 Image(systemName: link.volume == 0 ? "speaker.slash.fill" : "speaker.fill").foregroundStyle(.secondary).frame(width: 16)
                 Slider(value: Binding(get: { link.volume }, set: { link.setVolume($0) }), in: 0...1)
                 Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
@@ -179,7 +180,7 @@ struct MenuView: View {
                 if c.state == "ringing" { Button("Answer") { link.sendMessage(["t": "call_answer"]) }.tint(.green).buttonStyle(.borderedProminent) }
                 Button(c.state == "ringing" ? "Decline" : "End") { link.sendMessage(["t": "call_end"]) }.tint(.red).buttonStyle(.bordered)
             }
-            if c.state == "offhook" { callAudioRow }
+            if c.state == "offhook", fm.advanced { callAudioRow }
         }
         .padding(12).background(.green.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
     }
@@ -269,10 +270,12 @@ struct MenuView: View {
                 Toggle("Share clipboard", isOn: $link.shareClipboard).toggleStyle(.switch).controlSize(.small)
                     .help("Send text you copy on the Mac to the phone. Password-manager copies and files are never sent.")
             }
+            Toggle("Advanced: Wireless debugging extras (separate phone screen, call audio, phone sound on the Mac)", isOn: Binding(get: { fm.advanced }, set: { fm.setAdvanced($0) }))
+                .toggleStyle(.switch).controlSize(.mini).frame(maxWidth: .infinity, alignment: .leading)
             HStack {
                 Spacer()
-                Button("Call audio setup…") { openWindow(id: "callaudio"); NSApp.activate(ignoringOtherApps: true) }.buttonStyle(.plain).foregroundStyle(.secondary)
-                Text("·").foregroundStyle(.tertiary)
+                if fm.advanced { Button("Call audio setup…") { openWindow(id: "callaudio"); NSApp.activate(ignoringOtherApps: true) }.buttonStyle(.plain).foregroundStyle(.secondary)
+                Text("·").foregroundStyle(.tertiary) }
                 Button("Quit") { NSApp.terminate(nil) }.buttonStyle(.plain).foregroundStyle(.secondary)
             }
         }.font(.caption)
