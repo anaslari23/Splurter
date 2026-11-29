@@ -53,6 +53,8 @@ final class Link: ObservableObject {
     private var listener: NWListener?
     private var port: UInt16 = 0
     private var pings = 0
+    /// Built off the link queue (reading the track runs AppleScript), sent on it.
+    private func sendStatus() { DispatchQueue.global().async { let s = MacControl.status(); self.q.async { self.send(s) } } }
     private var cur: Conn?
     private var trusted: Set<String>
     private var lastChange = NSPasteboard.general.changeCount
@@ -73,7 +75,7 @@ final class Link: ObservableObject {
         }
         l.start(queue: q); listener = l
         Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.pollPasteboard() }
-        Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in self?.q.async { self?.send(["t": "ping"]); self?.pings += 1; if (self?.pings ?? 0) % 3 == 0 { self?.send(MacControl.status()) } } }
+        Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in self?.q.async { self?.send(["t": "ping"]); self?.pings += 1; if (self?.pings ?? 0) % 3 == 0 { self?.sendStatus() } } }
     }
 
     func sendMessage(_ o: [String: Any]) { q.async { self.send(o) } }
@@ -220,8 +222,9 @@ final class Link: ObservableObject {
                 self.connectedName = name
             }
             send(["t": "hello", "name": Host.current().localizedName ?? "Mac"])
-            q.async { self.send(MacControl.status()) }
-        case "mac_cmd": MacControl.handle(m) { self.q.async { self.send(MacControl.status()) } }
+            sendStatus()
+        case "mac_cmd": let media = ["play_pause", "next", "prev"].contains(m["cmd"] as? String ?? "")
+            MacControl.handle(m) { DispatchQueue.global().asyncAfter(deadline: .now() + (media ? 0.8 : 0)) { self.sendStatus() } } // a player takes a moment to change its state
         case "clip":
             guard shareClipboard, let text = m["text"] as? String else { return }
             DispatchQueue.main.async {

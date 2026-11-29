@@ -72,7 +72,7 @@ The Mac sends a `ping` every 10 s; the phone treats 35 s of silence as a dead li
 | `file`, `file_end` | both | `id`, `name`, `size` (`file` only) | Bracket the type-1 chunks for `id`. Receivers strip any path from `name`. |
 | `mirror_start`, `mirror_stop` | →P | | Start needs the user's tap and consent on the phone. |
 | `mirror_info` | →M | `w`, `h`, optional `shape` | Encoded video size. `shape` = the phone's outline in physical pixels: `w`, `h`, corner radii `tl`, `tr`, `br`, `bl`, and `cut`, a flattened camera-cutout path (`M x,y L x,y … Z`). Missing on Android 11 and older fields default to 0. |
-| `mac_status` | M→ | `name`, `battery` (-1 = none), `charging`, `volume` 0..1, `remote` | Sent on connect and about every 30 s. Feeds the phone's home-screen widget. `remote` = the Mac allows `mac_cmd`. |
+| `mac_status` | M→ | `name`, `battery` (-1 = none), `charging`, `volume` 0..1, `remote`, optional `playing` (`app`, `title`, `artist`, `playing`) | Sent on connect and after each command (a second after media keys). `playing` comes from Music or Spotify when one is running. Sent on connect and about every 30 s. Feeds the phone's home-screen widget. `remote` = the Mac allows `mac_cmd`. |
 | `mac_cmd` | →M | `cmd` (`lock`, `sleep`, `vol_up`, `vol_down`, `vol_set` + `level`, `ring`, `play_pause`, `next`, `prev`) | From the widget. Ignored when the Mac's switch is off. There is no unlock command. |
 | `mirror_state` | →M | `state` (`waiting`, `live`, `denied`, `stopped`) | |
 | `tap` | →P | `x`, `y` (0…1), `ms` | Long press if `ms` is large. |

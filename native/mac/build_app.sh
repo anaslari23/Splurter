@@ -28,6 +28,7 @@ cat > $A/Contents/Info.plist <<PL
 <key>LSUIElement</key><true/>
 <key>NSLocalNetworkUsageDescription</key><string>Splurter talks directly to your phone on your Wi-Fi.</string>
 <key>NSMicrophoneUsageDescription</key><string>Splurter uses your Mac microphone to let you talk on phone calls.</string>
+<key>NSAppleEventsUsageDescription</key><string>Splurter reads the current track from Music or Spotify to show it on your phone widget.</string>
 <key>NSBonjourServices</key><array><string>_splurter._tcp</string></array>
 </dict></plist>
 PL

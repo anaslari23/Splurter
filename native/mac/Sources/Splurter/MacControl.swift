@@ -28,6 +28,7 @@ enum MacControl {
 
     static func status() -> [String: Any] {
         var s: [String: Any] = ["t": "mac_status", "name": Host.current().localizedName ?? "Mac", "remote": allowed, "volume": Double(volume()) / 100, "battery": -1, "charging": false]
+        if let np = nowPlaying() { s["playing"] = np }
         if let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(), let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] {
             for ps in list {
                 guard let d = IOPSGetPowerSourceDescription(info, ps)?.takeUnretainedValue() as? [String: Any], d[kIOPSTypeKey] as? String == kIOPSInternalBatteryType else { continue }
@@ -35,6 +36,17 @@ enum MacControl {
             }
         }
         return s
+    }
+
+    /// Track and state from Music or Spotify, only if one is already running (asking never launches an app). Browsers and other players
+    /// aren't visible to AppleScript, so for those the widget just has no title. First use shows macOS's Automation prompt for each app.
+    static func nowPlaying() -> [String: Any]? {
+        for (bid, app) in [("com.spotify.client", "Spotify"), ("com.apple.Music", "Music")] where !NSRunningApplication.runningApplications(withBundleIdentifier: bid).isEmpty {
+            let out = script("tell application \"\(app)\" to if player state is not stopped then (player state as string) & \"|\" & (name of current track) & \"|\" & (artist of current track)")
+            let f = out.components(separatedBy: "|")
+            if f.count >= 3 { return ["app": app, "title": f[1], "artist": f[2], "playing": f[0] == "playing"] }
+        }
+        return nil
     }
 
     @discardableResult private static func run(_ exe: String, _ args: [String]) -> String {
