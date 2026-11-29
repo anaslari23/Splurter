@@ -71,7 +71,7 @@ The Mac sends a `ping` every 10 s; the phone treats 35 s of silence as a dead li
 | `sms_sent` | →M | `to` | |
 | `file`, `file_end` | both | `id`, `name`, `size` (`file` only) | Bracket the type-1 chunks for `id`. Receivers strip any path from `name`. |
 | `mirror_start`, `mirror_stop` | →P | | Start needs the user's tap and consent on the phone. |
-| `mirror_info` | →M | `w`, `h` | Encoded video size. |
+| `mirror_info` | →M | `w`, `h`, optional `shape` | Encoded video size. `shape` = the phone's outline in physical pixels: `w`, `h`, corner radii `tl`, `tr`, `br`, `bl`, and `cut`, a flattened camera-cutout path (`M x,y L x,y … Z`). Missing on Android 11 and older fields default to 0. |
 | `mirror_state` | →M | `state` (`waiting`, `live`, `denied`, `stopped`) | |
 | `tap` | →P | `x`, `y` (0…1), `ms` | Long press if `ms` is large. |
 | `swipe` | →P | `x1`, `y1`, `x2`, `y2` (0…1), `ms` | Also used for scrolling. |
